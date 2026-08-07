@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 
+import type { InterviewCategory } from "@/constants/domains";
 import { getCurrentUser } from "@/lib/action/auth.action";
 import {
+    buildSpec,
     createInterview,
     extractInterviewSpec,
-    clampAmount,
-    normalizeTechstack,
     type TranscriptMessage,
 } from "@/lib/interview-generation";
 import { isValidObjectId } from "@/lib/mongodb";
@@ -73,6 +73,7 @@ export async function generateInterviewFromTranscript(
 
 interface GenerateFromFormParams {
     userId: string;
+    category: InterviewCategory;
     role: string;
     level: string;
     type: string;
@@ -88,7 +89,7 @@ interface GenerateFromFormParams {
 export async function generateInterviewFromForm(
     params: GenerateFromFormParams
 ): Promise<GenerateResult> {
-    const { userId, role, level, type, techstack, amount } = params;
+    const { userId, category, role, level, type, techstack, amount } = params;
 
     try {
         if (!isValidObjectId(userId)) {
@@ -101,19 +102,11 @@ export async function generateInterviewFromForm(
         }
 
         if (!role?.trim()) {
-            return { success: false, error: "Please enter the role you are interviewing for." };
+            return { success: false, error: "Please pick or enter the role you are interviewing for." };
         }
 
         const { interviewId, questions } = await createInterview(
-            {
-                role: role.trim(),
-                level: level?.trim() || "Mid",
-                type: type?.trim() || "Mixed",
-                techstack: normalizeTechstack(techstack).length
-                    ? normalizeTechstack(techstack)
-                    : ["General"],
-                amount: clampAmount(amount),
-            },
+            buildSpec({ category, role, level, type, techstack, amount }),
             userId
         );
 

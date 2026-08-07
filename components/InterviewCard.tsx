@@ -4,12 +4,12 @@ import Image from "next/image";
 import {cn, getInterviewCover} from "@/lib/utils";
 import {Button} from "@/components/ui/button";
 import Link from "next/link";
-import DisplayTechicons from "@/components/DisplayTechicons";
+import InterviewSkills from "@/components/InterviewSkills";
 
 const scoreColor = (score: number) =>
     score >= 70 ? "text-success-100" : score >= 40 ? "text-primary-200" : "text-destructive-100";
 
-const InterviewCard = ({id, role, type, techstack, createdAt, coverImage, feedback = null}:
+const InterviewCard = ({id, category = "tech", role, type, techstack, createdAt, coverImage, feedback = null}:
 InterviewCardProps) => {
 
     const normalizedType = /mix/gi.test(type) ? "Mixed" : type;
@@ -21,7 +21,9 @@ InterviewCardProps) => {
 
                 <div>
                     <div className='absolute top-0 right-0 w-fit px-4 py-2 rounded-bl-lg bg-light-600'>
-                        <p className='badge-text'>{normalizedType}</p>
+                        <p className='badge-text'>
+                            {category === "mba" ? `MBA · ${normalizedType}` : normalizedType}
+                        </p>
                     </div>
                     <Image src={coverImage || getInterviewCover(id)} alt='coverImage'
                            width={90}
@@ -53,7 +55,7 @@ InterviewCardProps) => {
                 </div>
 
                 <div className='flex flex-row justify-between '>
-                    <DisplayTechicons techStack={techstack} />
+                    <InterviewSkills category={category} skills={techstack} />
                     <Button className={feedback ? 'btn-secondary' : 'btn-primary'}>
                         <Link href={feedback
                         ? `/interview/${id}/feedback`:

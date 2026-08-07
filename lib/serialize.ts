@@ -24,6 +24,7 @@ export function serializeInterview(doc: InterviewDoc): Interview {
     return {
         id: toId(doc._id),
         userId: toId(doc.userId),
+        category: doc.category === "mba" ? "mba" : "tech",
         role: doc.role,
         level: doc.level,
         type: doc.type,

@@ -3,7 +3,7 @@ import {getInterviewById} from "@/lib/action/general.action";
 import {redirect} from "next/navigation";
 import Image from "next/image";
 import {getRandomInterviewCover} from "@/lib/utils";
-import DisplayTechicons from "@/components/DisplayTechicons";
+import InterviewSkills from "@/components/InterviewSkills";
 import Agent from "@/components/Agent";
 import {getCurrentUser} from "@/lib/action/auth.action";
 
@@ -34,7 +34,7 @@ const Page = async ({ params }: RouteParams) => {
 
 
                    </div>
-                   <DisplayTechicons techStack={interview.techstack} />
+                   <InterviewSkills category={interview.category} skills={interview.techstack} />
 
                </div>
 

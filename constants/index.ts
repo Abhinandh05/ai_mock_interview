@@ -222,6 +222,7 @@ export const dummyInterviews: Interview[] = [
   {
     id: "1",
     userId: "user1",
+    category: "tech",
     role: "Frontend Developer",
     type: "Technical",
     techstack: ["React", "TypeScript", "Next.js", "Tailwind CSS"],
@@ -233,6 +234,7 @@ export const dummyInterviews: Interview[] = [
   {
     id: "2",
     userId: "user1",
+    category: "tech",
     role: "Full Stack Developer",
     type: "Mixed",
     techstack: ["Node.js", "Express", "MongoDB", "React"],
@@ -240,5 +242,17 @@ export const dummyInterviews: Interview[] = [
     questions: ["What is Node.js?"],
     finalized: false,
     createdAt: "2024-03-14T15:30:00Z",
+  },
+  {
+    id: "3",
+    userId: "user1",
+    category: "mba",
+    role: "Marketing Manager",
+    type: "Case Study",
+    techstack: ["Marketing", "Strategy", "Business Analytics"],
+    level: "MBA Fresher (Campus Placement)",
+    questions: ["Walk me through how you would launch a new product in a crowded market."],
+    finalized: false,
+    createdAt: "2024-03-13T09:00:00Z",
   },
 ];

@@ -1,6 +1,12 @@
 import { generateObject, generateText } from "ai";
 import { z } from "zod";
 
+import {
+    getDomain,
+    inferCategoryFromRole,
+    normalizeCategory,
+    type InterviewCategory,
+} from "@/constants/domains";
 import { groqModel } from "@/lib/groq";
 import { InterviewModel } from "@/lib/models/interview.model";
 import { connectToDatabase } from "@/lib/mongodb";
@@ -11,9 +17,11 @@ export const MAX_QUESTIONS = 20;
 const DEFAULT_QUESTIONS = 5;
 
 export interface InterviewSpec {
+    category: InterviewCategory;
     role: string;
     level: string;
     type: string;
+    /** Tech stack for a tech role, specialisation for an MBA one. */
     techstack: string[];
     amount: number;
 }
@@ -82,22 +90,78 @@ function cleanQuestion(question: string): string {
         .trim();
 }
 
-export async function generateInterviewQuestions(spec: InterviewSpec): Promise<string[]> {
-    const { text } = await generateText({
-        model: groqModel(),
-        prompt: `Prepare questions for a job interview.
+const VOICE_RULES = `Please return only the questions, without any additional text.
+Every question must be a single spoken sentence that an interviewer can read out loud.
+The questions are going to be read by a voice assistant so do not use "/" or "*" or any other special characters which might break the voice assistant.
+Return the questions formatted like this:
+["Question 1", "Question 2", "Question 3"]`;
+
+function techPrompt(spec: InterviewSpec): string {
+    return `Prepare questions for a job interview.
 The job role is ${spec.role}.
 The job experience level is ${spec.level}.
 The tech stack used in the job is: ${spec.techstack.join(", ")}.
-The focus between behavioural and technical questions should lean towards: ${spec.type}.
+The questions should lean towards this style: ${spec.type}.
 The amount of questions required is: ${spec.amount}.
-Please return only the questions, without any additional text.
-The questions are going to be read by a voice assistant so do not use "/" or "*" or any other special characters which might break the voice assistant.
-Return the questions formatted like this:
-["Question 1", "Question 2", "Question 3"]
+${VOICE_RULES}
 
 Thank you! <3
-`,
+`;
+}
+
+/** What each MBA focus actually asks for, so a picked focus is honoured. */
+const MBA_STYLES: Record<string, string> = {
+    "hr and personal":
+        "HR and personal questions such as why this role, why an MBA, strengths and weaknesses, and career goals",
+    "case study":
+        "case study questions about a realistic business problem the candidate must structure out loud, such as falling profitability, a market entry, or a pricing decision",
+    guesstimate:
+        "guesstimate questions that ask the candidate to estimate a market size or a number from first principles",
+    "domain knowledge":
+        "domain knowledge questions on the candidate's specialisation, using the concepts and frameworks that specialisation is known for",
+    behavioural:
+        "behavioural and situational questions about leadership, teamwork, conflict, and handling pressure",
+    "business awareness":
+        "business awareness questions about current industry trends and recent developments relevant to the role",
+};
+
+/**
+ * MBA interviews are not a tech interview with the words swapped out.
+ *
+ * A placement panel moves between "why MBA", a domain question on the
+ * candidate's specialisation, a case or a guesstimate, and a situational
+ * question — so the prompt names those styles explicitly instead of asking for
+ * "technical" questions about a stack the role does not have.
+ */
+function mbaPrompt(spec: InterviewSpec): string {
+    const chosen = MBA_STYLES[spec.type.trim().toLowerCase()];
+
+    const styleInstruction = chosen
+        ? `Every question must be in the ${spec.type} style, meaning ${chosen}.`
+        : `Spread the questions across the styles a real MBA panel uses:\n${Object.values(
+              MBA_STYLES
+          )
+              .map((style) => `- Ask ${style}.`)
+              .join("\n")}`;
+
+    return `Prepare questions for an MBA placement or management job interview.
+The job role is ${spec.role}.
+The candidate's experience level is ${spec.level}.
+The candidate's specialisation and focus areas are: ${spec.techstack.join(", ")}.
+The amount of questions required is: ${spec.amount}.
+
+${styleInstruction}
+
+Ground the questions in the role and specialisation above rather than asking generic questions.
+Keep every question answerable in a spoken conversation, with no exhibits, tables or figures to read.
+${VOICE_RULES}
+`;
+}
+
+export async function generateInterviewQuestions(spec: InterviewSpec): Promise<string[]> {
+    const { text } = await generateText({
+        model: groqModel(),
+        prompt: spec.category === "mba" ? mbaPrompt(spec) : techPrompt(spec),
     });
 
     const questions = parseQuestions(text);
@@ -110,15 +174,61 @@ Thank you! <3
     return questions.slice(0, spec.amount);
 }
 
+export interface RawSpecInput {
+    category?: unknown;
+    role?: unknown;
+    level?: unknown;
+    type?: unknown;
+    techstack?: unknown;
+    amount?: unknown;
+}
+
+const asText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+/**
+ * Fill in a complete spec from whatever the caller supplied.
+ *
+ * The form, the Vapi webhook and the transcript extractor all arrive with the
+ * same fields half-filled, and the defaults differ per domain — an MBA
+ * interview should not fall back to "Mid" and a tech stack of "General".
+ */
+export function buildSpec(input: RawSpecInput): InterviewSpec {
+    const role = asText(input.role);
+    const category = asText(input.category)
+        ? normalizeCategory(input.category)
+        : inferCategoryFromRole(role);
+
+    const domain = getDomain(category);
+    const techstack = normalizeTechstack(input.techstack);
+
+    return {
+        category,
+        role: role || domain.defaultRole,
+        level: asText(input.level) || domain.defaultLevel,
+        type: asText(input.type) || domain.defaultType,
+        techstack: techstack.length
+            ? techstack
+            : [category === "mba" ? "General Management" : "General"],
+        amount: clampAmount(input.amount),
+    };
+}
+
 const specSchema = z.object({
-    role: z.string().describe("The job role, e.g. Frontend Developer. Empty string if never stated."),
+    category: z
+        .string()
+        .describe(
+            "Either \"mba\" for MBA, management, marketing, finance, HR, operations or consulting roles, or \"tech\" for engineering, data and product roles. Empty string if unclear."
+        ),
+    role: z.string().describe("The job role, e.g. Frontend Developer or Marketing Manager. Empty string if never stated."),
     level: z.string().describe("Experience level, e.g. Junior, Mid, Senior. Empty string if never stated."),
     type: z
         .string()
         .describe("Interview focus: technical, behavioural or mixed. Empty string if never stated."),
     techstack: z
         .array(z.string())
-        .describe("Technologies mentioned for the role, e.g. [\"React\",\"Node\"]. Empty array if none."),
+        .describe(
+            "Technologies for a tech role, e.g. [\"React\",\"Node\"], or the specialisation for an MBA role, e.g. [\"Marketing\",\"Strategy\"]. Empty array if none."
+        ),
     amount: z.number().describe("How many questions were requested. 0 if never stated."),
 });
 
@@ -151,15 +261,16 @@ ${conversation}
 Extract the interview parameters the candidate asked for.`,
     });
 
-    return {
-        role: object.role?.trim() || "Software Developer",
-        level: object.level?.trim() || "Mid",
-        type: object.type?.trim() || "Mixed",
-        techstack: normalizeTechstack(object.techstack).length
-            ? normalizeTechstack(object.techstack)
-            : ["General"],
-        amount: object.amount ? clampAmount(object.amount) : DEFAULT_QUESTIONS,
-    };
+    return buildSpec({
+        // A candidate who only named the role never says "mba" out loud, so an
+        // unstated category is inferred from the role rather than defaulted.
+        category: object.category,
+        role: object.role,
+        level: object.level,
+        type: object.type,
+        techstack: object.techstack,
+        amount: object.amount || DEFAULT_QUESTIONS,
+    });
 }
 
 /** Generate the questions for a spec and store the interview against a user. */
@@ -172,6 +283,7 @@ export async function createInterview(
     await connectToDatabase();
 
     const interview = await InterviewModel.create({
+        category: spec.category,
         role: spec.role,
         type: spec.type,
         level: spec.level,

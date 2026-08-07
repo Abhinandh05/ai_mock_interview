@@ -8,6 +8,8 @@ export interface TranscriptEntry {
 export interface InterviewDoc {
     _id: Types.ObjectId;
     userId: Types.ObjectId;
+    /** "tech" or "mba" — decides how questions and feedback are framed. */
+    category: string;
     role: string;
     level: string;
     type: string;
@@ -31,6 +33,8 @@ const transcriptSchema = new Schema<TranscriptEntry>(
 const interviewSchema = new Schema<InterviewDoc>(
     {
         userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+        // Interviews created before role selection existed were all tech ones.
+        category: { type: String, enum: ["tech", "mba"], default: "tech" },
         role: { type: String, required: true },
         level: { type: String, default: "" },
         type: { type: String, default: "" },

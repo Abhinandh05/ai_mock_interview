@@ -16,6 +16,7 @@ interface Feedback {
 
 interface Interview {
   id: string;
+  category: "tech" | "mba";
   role: string;
   level: string;
   questions: string[];
@@ -43,6 +44,7 @@ interface User {
 interface InterviewCardProps {
   id?: string;
   userId?: string;
+  category?: "tech" | "mba";
   role: string;
   type: string;
   techstack: string[];
@@ -90,6 +92,7 @@ type FormType = "sign-in" | "sign-up";
 
 interface InterviewFormProps {
   interviewId: string;
+  category: "tech" | "mba";
   role: string;
   level: string;
   type: string;

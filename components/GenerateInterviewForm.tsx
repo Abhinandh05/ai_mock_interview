@@ -1,10 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import {
+    DOMAINS,
+    getDomain,
+    type InterviewCategory,
+} from "@/constants/domains";
 import { generateInterviewFromForm } from "@/lib/action/generate.action";
+
+const CUSTOM_ROLE = "__custom__";
 
 /**
  * Generate an interview by typing the brief instead of speaking it.
@@ -17,12 +24,47 @@ import { generateInterviewFromForm } from "@/lib/action/generate.action";
 const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
     const router = useRouter();
 
-    const [role, setRole] = useState("");
-    const [level, setLevel] = useState("Mid");
-    const [type, setType] = useState("Mixed");
+    const [category, setCategory] = useState<InterviewCategory>("tech");
+    const [roleChoice, setRoleChoice] = useState(getDomain("tech").defaultRole);
+    const [customRole, setCustomRole] = useState("");
+    const [level, setLevel] = useState(getDomain("tech").defaultLevel);
+    const [type, setType] = useState(getDomain("tech").defaultType);
     const [techstack, setTechstack] = useState("");
     const [amount, setAmount] = useState(5);
     const [isGenerating, setIsGenerating] = useState(false);
+
+    const domain = useMemo(() => getDomain(category), [category]);
+    const role = roleChoice === CUSTOM_ROLE ? customRole : roleChoice;
+
+    /** A tech level or a marketing stack makes no sense once the domain flips. */
+    const handleCategoryChange = (next: InterviewCategory) => {
+        if (next === category) return;
+
+        const nextDomain = getDomain(next);
+        setCategory(next);
+        setRoleChoice(nextDomain.defaultRole);
+        setCustomRole("");
+        setLevel(nextDomain.defaultLevel);
+        setType(nextDomain.defaultType);
+        setTechstack("");
+    };
+
+    const selectedSkills = techstack
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+    const toggleSkill = (skill: string) => {
+        const exists = selectedSkills.some(
+            (item) => item.toLowerCase() === skill.toLowerCase()
+        );
+
+        const next = exists
+            ? selectedSkills.filter((item) => item.toLowerCase() !== skill.toLowerCase())
+            : [...selectedSkills, skill];
+
+        setTechstack(next.join(", "));
+    };
 
     const handleSubmit = async (event: React.FormEvent) => {
         event.preventDefault();
@@ -34,7 +76,7 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
         }
 
         if (!role.trim()) {
-            toast.error("Enter the role you want to practise for.");
+            toast.error("Pick a role, or choose Other and type one in.");
             return;
         }
 
@@ -43,6 +85,7 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
         try {
             const result = await generateInterviewFromForm({
                 userId,
+                category,
                 role,
                 level,
                 type,
@@ -81,21 +124,80 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
                     Prefer to type it?
                 </h3>
                 <p className="text-sm text-slate-400 mb-5">
-                    Fill this in and the questions are generated straight away — no call needed.
+                    Pick your track and role, and the questions are generated straight
+                    away — no call needed.
                 </p>
+
+                <div className="mb-5">
+                    <span className={labelClass}>Interview track</span>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        {DOMAINS.map((option) => {
+                            const isActive = option.id === category;
+
+                            return (
+                                <button
+                                    key={option.id}
+                                    type="button"
+                                    onClick={() => handleCategoryChange(option.id)}
+                                    aria-pressed={isActive}
+                                    className={`text-left rounded-xl px-4 py-3 border transition ${
+                                        isActive
+                                            ? "border-cyan-400 bg-cyan-400/10 shadow-lg shadow-cyan-500/10"
+                                            : "border-slate-700/60 bg-slate-900/60 hover:border-slate-500"
+                                    }`}
+                                >
+                                    <span
+                                        className={`block font-semibold ${
+                                            isActive ? "text-cyan-300" : "text-slate-200"
+                                        }`}
+                                    >
+                                        {option.label}
+                                    </span>
+                                    <span className="block text-xs text-slate-400 mt-1">
+                                        {option.blurb}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="sm:col-span-2">
                         <label className={labelClass} htmlFor="role">
                             Role
                         </label>
-                        <input
+                        <select
                             id="role"
-                            value={role}
-                            onChange={(e) => setRole(e.target.value)}
-                            placeholder="Frontend Developer"
+                            value={roleChoice}
+                            onChange={(e) => setRoleChoice(e.target.value)}
                             className={fieldClass}
-                        />
+                        >
+                            {domain.roleGroups.map((group) => (
+                                <optgroup key={group.group} label={group.group}>
+                                    {group.roles.map((option) => (
+                                        <option key={option} value={option}>
+                                            {option}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            ))}
+                            <option value={CUSTOM_ROLE}>Other (type my own)</option>
+                        </select>
+
+                        {roleChoice === CUSTOM_ROLE && (
+                            <input
+                                id="custom-role"
+                                value={customRole}
+                                onChange={(e) => setCustomRole(e.target.value)}
+                                placeholder={
+                                    category === "mba"
+                                        ? "Sustainability Strategy Manager"
+                                        : "Platform Engineer"
+                                }
+                                className={`${fieldClass} mt-2`}
+                            />
+                        )}
                     </div>
 
                     <div>
@@ -108,9 +210,11 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
                             onChange={(e) => setLevel(e.target.value)}
                             className={fieldClass}
                         >
-                            <option value="Junior">Junior</option>
-                            <option value="Mid">Mid</option>
-                            <option value="Senior">Senior</option>
+                            {domain.levels.map((option) => (
+                                <option key={option} value={option}>
+                                    {option}
+                                </option>
+                            ))}
                         </select>
                     </div>
 
@@ -124,23 +228,48 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
                             onChange={(e) => setType(e.target.value)}
                             className={fieldClass}
                         >
-                            <option value="Technical">Technical</option>
-                            <option value="Behavioural">Behavioural</option>
-                            <option value="Mixed">Mixed</option>
+                            {domain.types.map((option) => (
+                                <option key={option} value={option}>
+                                    {option}
+                                </option>
+                            ))}
                         </select>
                     </div>
 
-                    <div>
+                    <div className="sm:col-span-2">
                         <label className={labelClass} htmlFor="techstack">
-                            Tech stack
+                            {domain.skillsLabel}
                         </label>
                         <input
                             id="techstack"
                             value={techstack}
                             onChange={(e) => setTechstack(e.target.value)}
-                            placeholder="React, TypeScript, Node"
+                            placeholder={domain.skillsPlaceholder}
                             className={fieldClass}
                         />
+                        <div className="flex flex-wrap gap-2 mt-2">
+                            {domain.skillSuggestions.map((skill) => {
+                                const isActive = selectedSkills.some(
+                                    (item) => item.toLowerCase() === skill.toLowerCase()
+                                );
+
+                                return (
+                                    <button
+                                        key={skill}
+                                        type="button"
+                                        onClick={() => toggleSkill(skill)}
+                                        aria-pressed={isActive}
+                                        className={`text-xs px-3 py-1 rounded-full border transition ${
+                                            isActive
+                                                ? "border-cyan-400 bg-cyan-400/15 text-cyan-200"
+                                                : "border-slate-700/60 bg-slate-900/60 text-slate-400 hover:border-slate-500"
+                                        }`}
+                                    >
+                                        {skill}
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
 
                     <div>

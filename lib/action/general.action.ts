@@ -37,6 +37,22 @@ export async function createFeedback(params: CreateFeedbackParams) {
             )
             .join("");
 
+        // The score categories are fixed, but what "Technical Knowledge" and
+        // "Problem Solving" mean is not — an MBA candidate is judged on
+        // frameworks and structure, not on whether they can name an algorithm.
+        const interview = await InterviewModel.findById(interviewId).lean();
+        const isMba = interview?.category === "mba";
+
+        const knowledgeCriteria = isMba
+            ? "Command of the business and functional concepts behind the role, such as the relevant marketing, finance, operations or people frameworks."
+            : "Understanding of key concepts for the role.";
+        const problemSolvingCriteria = isMba
+            ? "Ability to structure an ambiguous business problem, break it into parts, state assumptions and reach a defensible recommendation."
+            : "Ability to analyze problems and propose solutions.";
+        const contextLine = interview
+            ? `This was a ${isMba ? "MBA or management" : "technical"} mock interview for the role of ${interview.role} at the ${interview.level} level, focused on ${interview.type}.`
+            : "";
+
         const { object } = await generateObject({
             model: groqModel(),
             schema: feedbackSchema,
@@ -44,13 +60,14 @@ export async function createFeedback(params: CreateFeedbackParams) {
             mode: "json",
             prompt: `
         You are an AI interviewer analyzing a mock interview. Your task is to evaluate the candidate based on structured categories. Be thorough and detailed in your analysis. Don't be lenient with the candidate. If there are mistakes or areas for improvement, point them out.
+        ${contextLine}
         Transcript:
         ${formattedTranscript}
 
         Please score the candidate from 0 to 100 in the following areas. Use these exact category names, in this order, and do not add categories other than the ones provided:
         - **Communication Skills**: Clarity, articulation, structured responses.
-        - **Technical Knowledge**: Understanding of key concepts for the role.
-        - **Problem Solving**: Ability to analyze problems and propose solutions.
+        - **Technical Knowledge**: ${knowledgeCriteria}
+        - **Problem Solving**: ${problemSolvingCriteria}
         - **Cultural Fit**: Alignment with company values and job role.
         - **Confidence and Clarity**: Confidence in responses, engagement, and clarity.
         `,

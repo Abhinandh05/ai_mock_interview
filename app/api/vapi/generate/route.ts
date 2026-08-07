@@ -1,8 +1,4 @@
-import {
-    clampAmount,
-    createInterview,
-    normalizeTechstack,
-} from "@/lib/interview-generation";
+import { buildSpec, createInterview } from "@/lib/interview-generation";
 import { isValidObjectId } from "@/lib/mongodb";
 
 export async function GET() {
@@ -28,10 +24,8 @@ export async function POST(request: Request) {
             );
         }
 
-        const { type, role, level, techstack, amount, userid } = body as Record<
-            string,
-            unknown
-        >;
+        const { category, type, role, level, techstack, amount, userid } =
+            body as Record<string, unknown>;
 
         const userId = typeof userid === "string" ? userid : "";
 
@@ -49,16 +43,10 @@ export async function POST(request: Request) {
             );
         }
 
+        // The Vapi workflow may not know about domains at all, so an absent
+        // category is inferred from the role rather than rejected.
         const { interviewId, questions } = await createInterview(
-            {
-                role: role.trim(),
-                level: typeof level === "string" && level.trim() ? level.trim() : "Mid",
-                type: typeof type === "string" && type.trim() ? type.trim() : "Mixed",
-                techstack: normalizeTechstack(techstack).length
-                    ? normalizeTechstack(techstack)
-                    : ["General"],
-                amount: clampAmount(amount),
-            },
+            buildSpec({ category, role, level, type, techstack, amount }),
             userId
         );
 
