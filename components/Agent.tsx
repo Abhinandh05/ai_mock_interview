@@ -56,6 +56,73 @@ const describeError = (error: unknown): string => {
     return "";
 };
 
+/**
+ * Turn a Vapi `endedReason` into something the candidate can act on.
+ *
+ * Vapi ends the call server-side and the browser only sees Daily tearing the
+ * room down ("Meeting ended due to ejection"), which describes the symptom and
+ * never the cause. The reason codes below are the ones that end a call before
+ * anything useful is said.
+ */
+const explainEndedReason = (reason: string): string => {
+    if (/assistant-not-valid|assistant-not-provided/.test(reason)) {
+        return "The voice assistant configuration was rejected by Vapi.";
+    }
+    if (/openai|llm/.test(reason)) {
+        return "The language model behind the call failed — check the OpenAI usage and spend limits on your Vapi account.";
+    }
+    if (/eleven-?labs|voice/.test(reason)) {
+        return "The voice provider failed — check your ElevenLabs quota on your Vapi account.";
+    }
+    if (/deepgram|transcriber/.test(reason)) {
+        return "The transcriber failed, so nothing you said was captured.";
+    }
+    if (/exceeded-max-duration/.test(reason)) {
+        return "The call hit its maximum duration.";
+    }
+    if (/silence-timed-out|customer-did-not-give-microphone-permission/.test(reason)) {
+        return "The call ended because no speech was heard — check that your microphone is working.";
+    }
+    if (/pipeline-error/.test(reason)) {
+        return "A provider in the voice pipeline failed mid-call.";
+    }
+    return "";
+};
+
+/**
+ * Claim the microphone before handing the call to Vapi.
+ *
+ * If the browser will not give up the mic, Daily fails to join and the call is
+ * torn down as a bare "Meeting has ended" — no error, no transcript, nothing
+ * generated. Asking first turns that dead end into a specific message.
+ */
+const checkMicrophone = async (): Promise<string> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        return "This browser will not share the microphone. Voice calls need HTTPS or localhost.";
+    }
+
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Vapi opens its own stream — holding this one keeps the device busy.
+        stream.getTracks().forEach((track) => track.stop());
+        return "";
+    } catch (error) {
+        const name = error instanceof DOMException ? error.name : "";
+
+        if (name === "NotAllowedError") {
+            return "Microphone access was blocked. Allow it in your browser's address bar, then try again.";
+        }
+        if (name === "NotFoundError") {
+            return "No microphone was found. Plug one in and try again.";
+        }
+        if (name === "NotReadableError") {
+            return "Your microphone is already in use by another app. Close it and try again.";
+        }
+
+        return describeError(error) || "Could not access your microphone.";
+    }
+};
+
 const Agent = ({
                    userName,
                    userId,
@@ -90,11 +157,23 @@ const Agent = ({
     // messages array as it was when the call ended.
     const messagesRef = useRef<SavedMessage[]>([]);
 
+    // Why Vapi ended the call. Arrives just before the Daily ejection, and is
+    // the only explanation available when the call dies before anything is said.
+    const endedReasonRef = useRef("");
+
     useEffect(() => {
         const onCallStart = () => setCallStatus(CallStatus.ACTIVE);
         const onCallEnd = () => setCallEnded(true);
 
         const onMessage = (message: Message) => {
+            if (message.type === "status-update") {
+                if (message.status === "ended" && message.endedReason) {
+                    endedReasonRef.current = message.endedReason;
+                    console.info("Call ended by Vapi. Reason:", message.endedReason);
+                }
+                return;
+            }
+
             if (message.type !== "transcript") return;
 
             if (message.transcriptType === "final") {
@@ -119,8 +198,13 @@ const Agent = ({
             // Vapi tears down the Daily room when the call ends (hangup, max
             // duration, silence timeout). Daily reports that teardown as an
             // ejection error, which is not a failure — it is the call ending.
+            // The real cause, if there was one, came in the status-update.
             if (/eject|meeting has ended|meeting ended/i.test(text)) {
-                console.info("Call ended by server:", text);
+                console.info(
+                    "Call ended by server:",
+                    text,
+                    endedReasonRef.current ? `(reason: ${endedReasonRef.current})` : ""
+                );
                 setCallEnded(true);
                 return;
             }
@@ -204,7 +288,23 @@ const Agent = ({
             }
 
             if (transcript.length === 0) {
-                toast.error("The call ended before anything was said. Please try again.");
+                // Nothing was said, so there is nothing to generate from. The
+                // ended reason is the only clue as to why, and without it the
+                // candidate is left retrying a call that will fail identically.
+                const reason = endedReasonRef.current;
+                const explanation = reason ? explainEndedReason(reason) : "";
+
+                toast.error(
+                    explanation
+                        ? `${explanation} You can fill in the form below instead.`
+                        : "The call ended before anything was said. Please try again, or use the form below.",
+                    { duration: 10000 }
+                );
+
+                if (reason && !explanation) {
+                    console.error("Call ended with reason:", reason);
+                }
+
                 setCallStatus(CallStatus.INACTIVE);
                 setStatusNote("");
                 hasSavedRef.current = false;
@@ -273,6 +373,14 @@ const Agent = ({
         hasSavedRef.current = false;
         setCallEnded(false);
         setStatusNote("");
+        endedReasonRef.current = "";
+
+        const micProblem = await checkMicrophone();
+        if (micProblem) {
+            toast.error(micProblem, { duration: 10000 });
+            setCallStatus(CallStatus.INACTIVE);
+            return;
+        }
 
         try {
             if (type === "generate") {

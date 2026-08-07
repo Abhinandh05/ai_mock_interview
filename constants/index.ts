@@ -97,6 +97,22 @@ export const mappings = {
   "aws amplify": "amplify",
 };
 
+/**
+ * Models Vapi drops to if the primary one is unavailable.
+ *
+ * A model that OpenAI has retired does not fail at call-creation time — Vapi
+ * accepts the name and the call only dies when the first model turn is needed,
+ * which reads as "the assistant said hello and then hung up". A fallback list
+ * turns that dead end into a slightly different voice.
+ *
+ * The cast is needed because the SDK's generated type for `fallbackModels`
+ * dropped the `[]` — the API takes (and returns) an array, as its own example
+ * in the same declaration shows.
+ */
+const FALLBACK_MODELS = {
+  fallbackModels: ["gpt-4o", "gpt-4o-mini"],
+} as unknown as { fallbackModels: "gpt-4o" };
+
 export const interviewer: CreateAssistantDTO = {
   name: "Interviewer",
   firstMessage:
@@ -131,7 +147,13 @@ export const interviewer: CreateAssistantDTO = {
   },
   model: {
     provider: "openai",
-    model: "gpt-4",
+    // Was `gpt-4`. OpenAI retired the original GPT-4 endpoint, so every call
+    // spoke `firstMessage` (which is plain text-to-speech) and then died the
+    // moment the first model turn was needed — an interview that greets the
+    // candidate and never asks a question. Fallbacks keep the call alive if the
+    // primary model is unavailable rather than ending it mid-interview.
+    model: "gpt-4.1",
+    ...FALLBACK_MODELS,
     messages: [
       {
         role: "system",
@@ -212,7 +234,8 @@ export const briefCollector: CreateAssistantDTO = {
   },
   model: {
     provider: "openai",
-    model: "gpt-4o",
+    model: "gpt-4.1",
+    ...FALLBACK_MODELS,
     temperature: 0.3,
     // Generation starts when the call ends, so the assistant hangs up itself
     // rather than leaving the candidate to press "End Interview".
