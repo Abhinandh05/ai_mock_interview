@@ -31,6 +31,31 @@ interface SavedMessage {
     content: string;
 }
 
+// The Vapi SDK rejects with the raw fetch Response when the API refuses a call,
+// and a Response has no enumerable properties — logging it prints a bare "{}"
+// and hides the actual reason (bad key, no credit, invalid assistant). Walk the
+// nested payload for the first human-readable string it carries.
+const describeError = (error: unknown): string => {
+    if (error instanceof Error) return error.message;
+    if (typeof error === "string") return error;
+
+    if (error && typeof error === "object") {
+        const fields = error as Record<string, unknown>;
+
+        for (const key of ["message", "errorMsg", "error"]) {
+            const value = fields[key];
+            if (typeof value === "string" && value) return value;
+
+            if (value && typeof value === "object") {
+                const nested = describeError(value);
+                if (nested) return nested;
+            }
+        }
+    }
+
+    return "";
+};
+
 const Agent = ({
                    userName,
                    userId,
@@ -89,8 +114,7 @@ const Agent = ({
         const onLocalVolume = (volume: number) => setMicLevel(volume);
 
         const onError = (error: unknown) => {
-            const text =
-                error instanceof Error ? error.message : JSON.stringify(error ?? "");
+            const text = describeError(error) || JSON.stringify(error ?? "");
 
             // Vapi tears down the Daily room when the call ends (hangup, max
             // duration, silence timeout). Daily reports that teardown as an
@@ -101,11 +125,16 @@ const Agent = ({
                 return;
             }
 
-            console.error("VAPI Error:", error);
+            console.error("VAPI Error:", text, error);
         };
 
         const onCallStartFailed = (event: unknown) => {
-            console.error("VAPI failed to start the call:", event);
+            const reason = describeError(event);
+            console.error("VAPI failed to start the call:", reason, event);
+
+            // start() resolves with null instead of throwing, so this handler is
+            // the only place the reason reaches the candidate.
+            toast.error(reason || "Could not start the call. Please try again.");
             setCallStatus(CallStatus.INACTIVE);
         };
 
@@ -247,12 +276,22 @@ const Agent = ({
 
         try {
             if (type === "generate") {
-                await vapi.start(process.env.NEXT_PUBLIC_VAPI_WORKFLOW_ID!, {
-                    variableValues: {
-                        username: userName,
-                        userid: userId,
-                    },
-                });
+                // A workflow is the 4th argument of start(assistant,
+                // assistantOverrides, squad, workflow, workflowOverrides).
+                // Passing the workflow id first sends it as an assistant id,
+                // which Vapi cannot resolve.
+                await vapi.start(
+                    undefined,
+                    undefined,
+                    undefined,
+                    process.env.NEXT_PUBLIC_VAPI_WORKFLOW_ID!,
+                    {
+                        variableValues: {
+                            username: userName,
+                            userid: userId,
+                        },
+                    }
+                );
             } else {
                 const formattedQuestions = questions?.map((q) => `- ${q}`).join("\n") || "";
                 await vapi.start(interviewer, {
