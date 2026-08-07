@@ -8,7 +8,7 @@ import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { vapi } from "@/lib/vapi.sdk";
-import { interviewer } from "@/constants";
+import { briefCollector, interviewer } from "@/constants";
 
 import { saveInterview } from "@/lib/action/interview.action";
 import { createFeedback } from "@/lib/action/general.action";
@@ -276,22 +276,15 @@ const Agent = ({
 
         try {
             if (type === "generate") {
-                // A workflow is the 4th argument of start(assistant,
-                // assistantOverrides, squad, workflow, workflowOverrides).
-                // Passing the workflow id first sends it as an assistant id,
-                // which Vapi cannot resolve.
-                await vapi.start(
-                    undefined,
-                    undefined,
-                    undefined,
-                    process.env.NEXT_PUBLIC_VAPI_WORKFLOW_ID!,
-                    {
-                        variableValues: {
-                            username: userName,
-                            userid: userId,
-                        },
-                    }
-                );
+                // The brief collector is defined in code rather than referenced
+                // by workflow id, so the call cannot fail on a workflow that is
+                // missing from the Vapi dashboard.
+                await vapi.start(briefCollector, {
+                    variableValues: {
+                        username: userName,
+                        userid: userId,
+                    },
+                });
             } else {
                 const formattedQuestions = questions?.map((q) => `- ${q}`).join("\n") || "";
                 await vapi.start(interviewer, {
