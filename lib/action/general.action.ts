@@ -1,13 +1,34 @@
-'use server';
+"use server";
 
-import {db} from "@/firebase/admin";
-import {generateObject} from "ai";
-import {google} from "@ai-sdk/google";
-import {feedbackSchema} from "@/constants";
+import { generateObject } from "ai";
+
+import { feedbackSchema } from "@/constants";
+import { getCurrentUser } from "@/lib/action/auth.action";
+import { groqModel } from "@/lib/groq";
+import { connectToDatabase, isValidObjectId } from "@/lib/mongodb";
+import { FeedbackModel } from "@/lib/models/feedback.model";
+import { InterviewModel } from "@/lib/models/interview.model";
+import { serializeFeedback, serializeInterview } from "@/lib/serialize";
+
 export async function createFeedback(params: CreateFeedbackParams) {
     const { interviewId, userId, transcript, feedbackId } = params;
 
     try {
+        if (!isValidObjectId(interviewId) || !isValidObjectId(userId)) {
+            console.error("createFeedback: invalid interviewId or userId");
+            return { success: false };
+        }
+
+        // Server actions are public endpoints — only let the signed-in user
+        // write feedback for themselves.
+        const currentUser = await getCurrentUser();
+        if (!currentUser || currentUser.id !== userId) {
+            console.error("createFeedback: not authorised for this user");
+            return { success: false };
+        }
+
+        await connectToDatabase();
+
         const formattedTranscript = transcript
             .map(
                 (sentence: { role: string; content: string }) =>
@@ -16,48 +37,50 @@ export async function createFeedback(params: CreateFeedbackParams) {
             .join("");
 
         const { object } = await generateObject({
-            model: google("gemini-2.0-flash-001", {
-                structuredOutputs: false,
-            }),
+            model: groqModel(),
             schema: feedbackSchema,
+            // Groq exposes JSON mode rather than tool-based structured outputs.
+            mode: "json",
             prompt: `
         You are an AI interviewer analyzing a mock interview. Your task is to evaluate the candidate based on structured categories. Be thorough and detailed in your analysis. Don't be lenient with the candidate. If there are mistakes or areas for improvement, point them out.
         Transcript:
         ${formattedTranscript}
 
-        Please score the candidate from 0 to 100 in the following areas. Do not add categories other than the ones provided:
+        Please score the candidate from 0 to 100 in the following areas. Use these exact category names, in this order, and do not add categories other than the ones provided:
         - **Communication Skills**: Clarity, articulation, structured responses.
         - **Technical Knowledge**: Understanding of key concepts for the role.
-        - **Problem-Solving**: Ability to analyze problems and propose solutions.
-        - **Cultural & Role Fit**: Alignment with company values and job role.
-        - **Confidence & Clarity**: Confidence in responses, engagement, and clarity.
+        - **Problem Solving**: Ability to analyze problems and propose solutions.
+        - **Cultural Fit**: Alignment with company values and job role.
+        - **Confidence and Clarity**: Confidence in responses, engagement, and clarity.
         `,
             system:
                 "You are a professional interviewer analyzing a mock interview. Your task is to evaluate the candidate based on structured categories",
         });
 
         const feedback = {
-            interviewId: interviewId,
-            userId: userId,
+            interviewId,
+            userId,
             totalScore: object.totalScore,
             categoryScores: object.categoryScores,
             strengths: object.strengths,
             areasForImprovement: object.areasForImprovement,
             finalAssessment: object.finalAssessment,
-            createdAt: new Date().toISOString(),
         };
 
-        let feedbackRef;
+        // Re-running an interview overwrites the previous feedback instead of
+        // piling up documents for the same (interview, user) pair.
+        const saved = isValidObjectId(feedbackId)
+            ? await FeedbackModel.findByIdAndUpdate(feedbackId, feedback, {
+                  new: true,
+                  upsert: true,
+              })
+            : await FeedbackModel.findOneAndUpdate(
+                  { interviewId, userId },
+                  feedback,
+                  { new: true, upsert: true }
+              );
 
-        if (feedbackId) {
-            feedbackRef = db.collection("feedback").doc(feedbackId);
-        } else {
-            feedbackRef = db.collection("feedback").doc();
-        }
-
-        await feedbackRef.set(feedback);
-
-        return { success: true, feedbackId: feedbackRef.id };
+        return { success: true, feedbackId: String(saved?._id) };
     } catch (error) {
         console.error("Error saving feedback:", error);
         return { success: false };
@@ -65,9 +88,12 @@ export async function createFeedback(params: CreateFeedbackParams) {
 }
 
 export async function getInterviewById(id: string): Promise<Interview | null> {
-    const interview = await db.collection("interviews").doc(id).get();
+    if (!isValidObjectId(id)) return null;
 
-    return interview.data() as Interview | null;
+    await connectToDatabase();
+
+    const interview = await InterviewModel.findById(id).lean();
+    return interview ? serializeInterview(interview) : null;
 }
 
 export async function getFeedbackByInterviewId(
@@ -75,17 +101,12 @@ export async function getFeedbackByInterviewId(
 ): Promise<Feedback | null> {
     const { interviewId, userId } = params;
 
-    const querySnapshot = await db
-        .collection("feedback")
-        .where("interviewId", "==", interviewId)
-        .where("userId", "==", userId)
-        .limit(1)
-        .get();
+    if (!isValidObjectId(interviewId) || !isValidObjectId(userId)) return null;
 
-    if (querySnapshot.empty) return null;
+    await connectToDatabase();
 
-    const feedbackDoc = querySnapshot.docs[0];
-    return { id: feedbackDoc.id, ...feedbackDoc.data() } as Feedback;
+    const feedback = await FeedbackModel.findOne({ interviewId, userId }).lean();
+    return feedback ? serializeFeedback(feedback) : null;
 }
 
 export async function getLatestInterviews(
@@ -93,31 +114,31 @@ export async function getLatestInterviews(
 ): Promise<Interview[] | null> {
     const { userId, limit = 20 } = params;
 
-    const interviews = await db
-        .collection("interviews")
-        .orderBy("createdAt", "desc")
-        .where("finalized", "==", true)
-        .where("userId", "!=", userId)
-        .limit(limit)
-        .get();
+    if (!isValidObjectId(userId)) return null;
 
-    return interviews.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-    })) as Interview[];
+    await connectToDatabase();
+
+    const interviews = await InterviewModel.find({
+        finalized: true,
+        userId: { $ne: userId },
+    })
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean();
+
+    return interviews.map(serializeInterview);
 }
 
 export async function getInterviewsByUserId(
     userId: string
 ): Promise<Interview[] | null> {
-    const interviews = await db
-        .collection("interviews")
-        .where("userId", "==", userId)
-        .orderBy("createdAt", "desc")
-        .get();
+    if (!isValidObjectId(userId)) return null;
 
-    return interviews.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-    })) as Interview[];
+    await connectToDatabase();
+
+    const interviews = await InterviewModel.find({ userId })
+        .sort({ createdAt: -1 })
+        .lean();
+
+    return interviews.map(serializeInterview);
 }

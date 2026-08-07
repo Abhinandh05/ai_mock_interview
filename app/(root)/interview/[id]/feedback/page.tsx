@@ -7,14 +7,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import dayjs from "dayjs";
 
-type RouteParams = {
-    params: {
-        id: string;
-    };
-};
-
 const Page = async ({ params }: RouteParams) => {
-    const { id } = params;
+    const { id } = await params;
     const user = await getCurrentUser();
 
     if (!user) {

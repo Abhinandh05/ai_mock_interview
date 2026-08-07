@@ -101,6 +101,20 @@ export const interviewer: CreateAssistantDTO = {
   name: "Interviewer",
   firstMessage:
     "Hello! Thank you for taking the time to speak with me today. I'm excited to learn more about you and your experience.",
+  // Vapi ends the call at 600s by default, which cuts a real interview short
+  // and surfaces client-side as "Meeting ended due to ejection".
+  maxDurationSeconds: 1800,
+  // Default endpointing (0.4s) is tuned for quick phone calls — it treats a
+  // candidate pausing to think as "done talking" and cuts them off mid-answer.
+  startSpeakingPlan: {
+    waitSeconds: 1.5,
+  },
+  // Require a few real words before the interviewer stops to listen, so filler
+  // like "um" / "okay" doesn't interrupt the question being asked.
+  stopSpeakingPlan: {
+    numWords: 3,
+    backoffSeconds: 1.5,
+  },
   transcriber: {
     provider: "deepgram",
     model: "nova-2",

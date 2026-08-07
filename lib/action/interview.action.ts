@@ -1,7 +1,9 @@
 // app/lib/action/interview.action.ts
 "use server";
 
-import { db } from "@/firebase/admin";
+import { getCurrentUser } from "@/lib/action/auth.action";
+import { connectToDatabase, isValidObjectId } from "@/lib/mongodb";
+import { InterviewModel } from "@/lib/models/interview.model";
 
 interface SavedMessage {
     role: "user" | "system" | "assistant";
@@ -12,11 +14,11 @@ interface SaveInterviewParams {
     userId: string;
     interviewId: string;
     transcript: SavedMessage[];
-    role: string;
-    type: string;
-    level: string;
-    techstack: string[];
-    questions: string[];
+    role?: string;
+    type?: string;
+    level?: string;
+    techstack?: string[];
+    questions?: string[];
 }
 
 export async function saveInterview({
@@ -30,22 +32,36 @@ export async function saveInterview({
                                         questions,
                                     }: SaveInterviewParams) {
     try {
-        const createdAt = new Date().toISOString();
+        if (!isValidObjectId(interviewId) || !isValidObjectId(userId)) {
+            console.error("saveInterview: invalid interviewId or userId");
+            return { success: false };
+        }
 
-        const interviewData = {
+        // Server actions are public endpoints — only let the signed-in user
+        // write their own interview.
+        const currentUser = await getCurrentUser();
+        if (!currentUser || currentUser.id !== userId) {
+            console.error("saveInterview: not authorised for this user");
+            return { success: false };
+        }
+
+        await connectToDatabase();
+
+        // Only overwrite the interview definition when the caller supplies it —
+        // the common case is just attaching the transcript of a finished call.
+        const update: Record<string, unknown> = {
             userId,
             transcript,
-            createdAt,
             finalized: true,
-            role,
-            type,
-            level,
-            techstack,
-            questions,
-            coverImage: "/covers/reddit.png", // default or dynamic logic
         };
 
-        await db.collection("interviews").doc(interviewId).set(interviewData, { merge: true });
+        if (role !== undefined) update.role = role;
+        if (type !== undefined) update.type = type;
+        if (level !== undefined) update.level = level;
+        if (techstack !== undefined) update.techstack = techstack;
+        if (questions !== undefined) update.questions = questions;
+
+        await InterviewModel.updateOne({ _id: interviewId }, { $set: update });
 
         return { success: true };
     } catch (error) {

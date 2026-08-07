@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import { cn } from "@/lib/utils";
@@ -39,27 +39,69 @@ const Agent = ({
 
     const [callEnded, setCallEnded] = useState(false);
 
+    // Interim transcript, so the candidate sees their words land while speaking
+    // instead of staring at a frozen panel until the sentence is finalised.
+    const [partialTranscript, setPartialTranscript] = useState("");
+    const [micLevel, setMicLevel] = useState(0);
+    const [isMuted, setIsMuted] = useState(false);
+    const [typedInput, setTypedInput] = useState("");
+
+    // The save effect re-runs on every incoming message; without this guard a
+    // transcript arriving after the call ends would save the interview twice.
+    const hasSavedRef = useRef(false);
+
     useEffect(() => {
         const onCallStart = () => setCallStatus(CallStatus.ACTIVE);
         const onCallEnd = () => setCallEnded(true);
 
         const onMessage = (message: Message) => {
-            if (message.type === "transcript" && message.transcriptType === "final") {
+            if (message.type !== "transcript") return;
+
+            if (message.transcriptType === "final") {
                 const newMessage = { role: message.role, content: message.transcript };
                 setMessages((prev) => [...prev, newMessage]);
+                setPartialTranscript("");
+            } else {
+                setPartialTranscript(message.transcript);
             }
         };
 
         const onSpeechStart = () => setIsSpeaking(true);
         const onSpeechEnd = () => setIsSpeaking(false);
-        const onError = (error: Error) => console.log("VAPI Error:", error);
+
+        // Local mic amplitude — doubles as a live "we can hear you" indicator.
+        // If this never moves while speaking, the input device is the problem.
+        const onLocalVolume = (volume: number) => setMicLevel(volume);
+
+        const onError = (error: unknown) => {
+            const text =
+                error instanceof Error ? error.message : JSON.stringify(error ?? "");
+
+            // Vapi tears down the Daily room when the call ends (hangup, max
+            // duration, silence timeout). Daily reports that teardown as an
+            // ejection error, which is not a failure — it is the call ending.
+            if (/eject|meeting has ended|meeting ended/i.test(text)) {
+                console.info("Call ended by server:", text);
+                setCallEnded(true);
+                return;
+            }
+
+            console.error("VAPI Error:", error);
+        };
+
+        const onCallStartFailed = (event: unknown) => {
+            console.error("VAPI failed to start the call:", event);
+            setCallStatus(CallStatus.INACTIVE);
+        };
 
         vapi.on("call-start", onCallStart);
         vapi.on("call-end", onCallEnd);
         vapi.on("message", onMessage);
         vapi.on("speech-start", onSpeechStart);
         vapi.on("speech-end", onSpeechEnd);
+        vapi.on("local-volume-level", onLocalVolume);
         vapi.on("error", onError);
+        vapi.on("call-start-failed", onCallStartFailed);
 
         return () => {
             vapi.off("call-start", onCallStart);
@@ -67,7 +109,9 @@ const Agent = ({
             vapi.off("message", onMessage);
             vapi.off("speech-start", onSpeechStart);
             vapi.off("speech-end", onSpeechEnd);
+            vapi.off("local-volume-level", onLocalVolume);
             vapi.off("error", onError);
+            vapi.off("call-start-failed", onCallStartFailed);
         };
     }, []);
 
@@ -101,26 +145,30 @@ const Agent = ({
 
         const saveInterviewToDB = async () => {
             try {
+                // The "generate" flow has no interview document yet — the Vapi
+                // workflow creates it through /api/vapi/generate.
+                if (type === "generate" || !interviewId) {
+                    router.push("/");
+                    return;
+                }
+
                 const res = await saveInterview({
                     userId: userId!,
-                    interviewId: interviewId!,
+                    interviewId,
                     transcript: messages,
                 });
 
                 console.log("Interview saved:", res);
 
-                if (type !== "generate") {
-                    await handleGenerateFeedback();
-                } else {
-                    router.push("/");
-                }
+                await handleGenerateFeedback();
             } catch (err) {
                 console.error("Failed to save interview", err);
                 router.push("/");
             }
         };
 
-        if (callEnded && messages.length > 0) {
+        if (callEnded && messages.length > 0 && !hasSavedRef.current) {
+            hasSavedRef.current = true;
             setCallStatus(CallStatus.FINISHED);
             saveInterviewToDB();
         }
@@ -128,27 +176,65 @@ const Agent = ({
 
     const handleCall = async () => {
         setCallStatus(CallStatus.CONNECTING);
+        hasSavedRef.current = false;
+        setCallEnded(false);
 
-        if (type === "generate") {
-            await vapi.start(process.env.NEXT_PUBLIC_VAPI_WORKFLOW_ID!, {
-                variableValues: {
-                    username: userName,
-                    userid: userId,
-                },
-            });
-        } else {
-            const formattedQuestions = questions?.map((q) => `- ${q}`).join("\n") || "";
-            await vapi.start(interviewer, {
-                variableValues: {
-                    questions: formattedQuestions,
-                },
-            });
+        try {
+            if (type === "generate") {
+                await vapi.start(process.env.NEXT_PUBLIC_VAPI_WORKFLOW_ID!, {
+                    variableValues: {
+                        username: userName,
+                        userid: userId,
+                    },
+                });
+            } else {
+                const formattedQuestions = questions?.map((q) => `- ${q}`).join("\n") || "";
+                await vapi.start(interviewer, {
+                    variableValues: {
+                        questions: formattedQuestions,
+                    },
+                });
+            }
+        } catch (error) {
+            // Without this the button stays disabled on "Connecting..." forever.
+            console.error("Failed to start the interview:", error);
+            setCallStatus(CallStatus.INACTIVE);
         }
     };
 
+    const handleSendTyped = () => {
+        const content = typedInput.trim();
+        if (!content || callStatus !== CallStatus.ACTIVE) return;
+
+        // Push it into the model's context and ask it to reply, then mirror it
+        // locally — only our `messages` state is persisted as the transcript.
+        vapi.send({
+            type: "add-message",
+            message: { role: "user", content },
+            triggerResponseEnabled: true,
+        });
+        setMessages((prev) => [...prev, { role: "user", content }]);
+        setTypedInput("");
+    };
+
+    const toggleMute = () => {
+        const next = !isMuted;
+        vapi.setMuted(next);
+        setIsMuted(next);
+    };
+
+    const isUserSpeaking = !isMuted && micLevel > 0.02;
+
     const handleDisconnect = async () => {
-        await vapi.stop();
-        setCallEnded(true);
+        try {
+            await vapi.stop();
+        } catch (error) {
+            // Teardown errors from the underlying Daily transport must not block
+            // the save/feedback flow — the transcript is already collected.
+            console.error("Failed to stop VAPI call:", error);
+        } finally {
+            setCallEnded(true);
+        }
     };
 
     return (
@@ -260,7 +346,12 @@ const Agent = ({
                         <div className="relative bg-slate-800/90 backdrop-blur-sm rounded-2xl p-8 border border-slate-700/50 shadow-2xl">
                             <div className="text-center">
                                 <div className="relative inline-block mb-4">
-                                    <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.3)]">
+                                    <div className={cn(
+                                        "w-24 h-24 rounded-full overflow-hidden border-4 transition-all duration-200",
+                                        isUserSpeaking
+                                            ? "border-green-400 shadow-[0_0_30px_rgba(74,222,128,0.5)]"
+                                            : "border-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.3)]"
+                                    )}>
                                         <Image
                                             src="/user-avatar.png"
                                             alt="User"
@@ -271,20 +362,50 @@ const Agent = ({
                                     </div>
 
                                     {/* User status indicator */}
-                                    <div className="absolute -bottom-1 -right-1 w-6 h-6 bg-blue-500 rounded-full border-2 border-slate-800 flex items-center justify-center">
+                                    <div className={cn(
+                                        "absolute -bottom-1 -right-1 w-6 h-6 rounded-full border-2 border-slate-800 flex items-center justify-center",
+                                        isMuted ? "bg-red-500" : "bg-blue-500"
+                                    )}>
                                         <div className="w-2 h-2 rounded-full bg-white"></div>
                                     </div>
                                 </div>
 
                                 <h3 className="text-xl font-bold text-white mb-2">{userName}</h3>
-                                <p className="text-sm text-slate-400">Candidate</p>
+                                <p className="text-sm text-slate-400 mb-3">Candidate</p>
+
+                                {/* Live mic meter — if these bars never move while
+                                    you talk, the browser is not capturing audio. */}
+                                <div className="flex items-end justify-center gap-1 h-6">
+                                    {[...Array(7)].map((_, i) => {
+                                        const active = callStatus === "ACTIVE" && micLevel * 7 > i;
+                                        return (
+                                            <div
+                                                key={i}
+                                                className={cn(
+                                                    "w-1.5 rounded-full transition-all duration-100",
+                                                    active ? "bg-green-400" : "bg-slate-600"
+                                                )}
+                                                style={{ height: active ? `${8 + i * 2.5}px` : "6px" }}
+                                            />
+                                        );
+                                    })}
+                                </div>
+                                <p className="text-[11px] text-slate-500 mt-2 uppercase tracking-wider">
+                                    {callStatus !== "ACTIVE"
+                                        ? "Mic idle"
+                                        : isMuted
+                                            ? "Muted"
+                                            : isUserSpeaking
+                                                ? "Hearing you"
+                                                : "Waiting for speech"}
+                                </p>
                             </div>
                         </div>
                     </div>
                 </div>
 
                 {/* Transcript Display */}
-                {messages.length > 0 && (
+                {(messages.length > 0 || partialTranscript) && (
                     <div className="mt-8 relative">
                         <div className="absolute -inset-0.5 bg-gradient-to-r from-cyan-400 to-purple-600 rounded-xl blur opacity-30"></div>
                         <div className="relative bg-slate-800/95 backdrop-blur-sm rounded-xl p-6 border border-slate-700/50 shadow-2xl">
@@ -302,6 +423,59 @@ const Agent = ({
                                 <p className="text-slate-300 leading-relaxed animate-fadeIn">
                                     {lastMessage}
                                 </p>
+                                {partialTranscript && (
+                                    <p className="text-slate-400 italic leading-relaxed mt-1">
+                                        {partialTranscript}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* Typed answer — fallback when the mic is unavailable, and for
+                    anything easier to type than to say (code, names, numbers). */}
+                {callStatus === "ACTIVE" && (
+                    <div className="mt-4 relative">
+                        <div className="absolute -inset-0.5 bg-gradient-to-r from-purple-600 to-pink-600 rounded-xl blur opacity-25"></div>
+                        <div className="relative bg-slate-800/95 backdrop-blur-sm rounded-xl p-4 border border-slate-700/50 shadow-2xl">
+                            <div className="flex items-end gap-3">
+                                <textarea
+                                    value={typedInput}
+                                    onChange={(e) => setTypedInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter" && !e.shiftKey) {
+                                            e.preventDefault();
+                                            handleSendTyped();
+                                        }
+                                    }}
+                                    rows={1}
+                                    placeholder="Type your answer instead… (Enter to send, Shift+Enter for a new line)"
+                                    className="flex-1 resize-none bg-slate-900/70 text-slate-200 placeholder:text-slate-500 rounded-lg px-4 py-3 border border-slate-700/60 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 transition"
+                                />
+
+                                <button
+                                    type="button"
+                                    onClick={toggleMute}
+                                    title={isMuted ? "Unmute microphone" : "Mute microphone"}
+                                    className={cn(
+                                        "px-4 py-3 rounded-lg font-medium border transition-all duration-200",
+                                        isMuted
+                                            ? "bg-red-500/20 border-red-500/60 text-red-300 hover:bg-red-500/30"
+                                            : "bg-slate-900/70 border-slate-700/60 text-slate-300 hover:bg-slate-700/50"
+                                    )}
+                                >
+                                    {isMuted ? "Unmute" : "Mute"}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={handleSendTyped}
+                                    disabled={!typedInput.trim()}
+                                    className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-600 text-white font-semibold rounded-lg shadow-lg hover:shadow-cyan-500/25 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                    Send
+                                </button>
                             </div>
                         </div>
                     </div>
