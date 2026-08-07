@@ -2,7 +2,6 @@ import React from 'react'
 import dayjs from "dayjs";
 import Image from "next/image";
 import {cn, getInterviewCover} from "@/lib/utils";
-import {Button} from "@/components/ui/button";
 import Link from "next/link";
 import InterviewSkills from "@/components/InterviewSkills";
 
@@ -16,11 +15,11 @@ InterviewCardProps) => {
     const formattedDate = dayjs(feedback?.createdAt || createdAt || Date.now()).format("MMM D, YYYY");
 
     return (
-        <div className='card-border w-[360px] max-sm:w-full min-h-96  '>
+        <div className='card-border min-h-full'>
             <div className='card-interview'>
 
                 <div>
-                    <div className='absolute top-0 right-0 w-fit px-4 py-2 rounded-bl-lg bg-light-600'>
+                    <div className='absolute top-0 right-0 w-fit px-3 py-1.5 rounded-bl-lg bg-light-600 sm:px-4 sm:py-2'>
                         <p className='badge-text'>
                             {category === "mba" ? `MBA · ${normalizedType}` : normalizedType}
                         </p>
@@ -28,42 +27,50 @@ InterviewCardProps) => {
                     <Image src={coverImage || getInterviewCover(id)} alt='coverImage'
                            width={90}
                            height={90}
-                           className='rounded-full object-fit size-[90px]'
+                           className='rounded-full object-cover size-14 sm:size-[90px]'
                     />
-                    <h3 className='mt-5 capitalize '>
+                    <h3 className='mt-4 capitalize pr-20 sm:mt-5'>
                         {role} Interview
                     </h3>
 
-                    <div className='felx flex-row gap-5 mt-3'>
-                        <div className='flex flex-row gap-2 '>
+                    <div className='flex flex-row flex-wrap items-center gap-x-5 gap-y-2 mt-3'>
+                        <div className='flex flex-row gap-2 items-center'>
                             <Image src="/calendar.svg" alt='Calendar'
                                    width={22}
-                                   height={22} />
-                            <p>{formattedDate}</p>
+                                   height={22}
+                                   className='size-5' />
+                            <p className='text-sm'>{formattedDate}</p>
                         </div>
 
                         <div className='flex flex-row gap-2 items-center'>
-                            <Image src='/star.svg' alt='starimage' width={22} height={22}/>
+                            <Image src='/star.svg' alt='starimage' width={22} height={22} className='size-5'/>
 
-                            <p className={cn(feedback && scoreColor(feedback.totalScore))}>
+                            <p className={cn('text-sm', feedback && scoreColor(feedback.totalScore))}>
                                 {feedback ? `${feedback.totalScore}/100` : "-----/100"}
                             </p>
                         </div>
 
                     </div>
-                    <p className='line-clamp-2 mt-5 '>{feedback?.finalAssessment || "You haven't taken this interview yet. Take it now to improve your skills"}</p>
+                    <p className='line-clamp-2 mt-4 text-sm sm:text-base'>{feedback?.finalAssessment || "You haven't taken this interview yet. Take it now to improve your skills"}</p>
                 </div>
 
-                <div className='flex flex-row justify-between '>
+                <div className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
                     <InterviewSkills category={category} skills={techstack} />
-                    <Button className={feedback ? 'btn-secondary' : 'btn-primary'}>
-                        <Link href={feedback
-                        ? `/interview/${id}/feedback`:
-                            `/interview/${id}`
-                        }>
-                            {feedback ? 'Check Feedback' : 'View Interview'}
-                        </Link>
-                    </Button>
+
+                    {/* The link is the button — nesting an <a> inside <button>
+                        gave a control that keyboards and screen readers could
+                        not reach reliably. */}
+                    <Link
+                        href={feedback ? `/interview/${id}/feedback` : `/interview/${id}`}
+                        className={cn(
+                            'inline-flex items-center justify-center rounded-full px-5 min-h-11 text-sm font-bold transition-colors w-full sm:w-fit',
+                            feedback
+                                ? 'bg-dark-200 text-primary-200 hover:bg-dark-200/80 active:bg-dark-200/70'
+                                : 'bg-primary-200 text-dark-100 hover:bg-primary-200/80 active:bg-primary-200/70'
+                        )}
+                    >
+                        {feedback ? 'Check Feedback' : 'View Interview'}
+                    </Link>
                 </div>
 
             </div>

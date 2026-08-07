@@ -81,23 +81,25 @@ const AuthForm = ({type}:{type:FormType}) => {
 
     const isSignIn = type === 'sign-in';
     return (
-        <div className="card-border lg:min-w-[566px]">
-            <div className="flex flex-col gap-6 card py-14 px-10">
+        <div className="card-border w-full max-w-md lg:max-w-[566px]">
+            <div className="flex flex-col gap-5 card py-8 px-5 sm:gap-6 sm:py-14 sm:px-10">
 
-                <div className="flex flex-row gap-2 justify-center">
+                <div className="flex flex-row items-center gap-2 justify-center">
                     <Image src="/logo.svg"
                            alt="logo"
                            height={32}
-                           width={38} />
+                           width={38}
+                           className="size-8 sm:size-9"
+                           priority />
                     <h2 className="text-primary-100">VOCAL HIRE</h2>
                 </div>
 
-                <h3>Practice job interview with AI</h3>
+                <h3 className="text-center sm:text-left">Practice job interview with AI</h3>
 
 
 
             <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="w-full space-y-6 mt-4 form ">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="w-full space-y-5 mt-2 form sm:space-y-6 sm:mt-4">
                     {!isSignIn &&  (
                         <FormField control={form.control}
                                    name="name"
@@ -119,11 +121,11 @@ const AuthForm = ({type}:{type:FormType}) => {
                 </form>
             </Form>
 
-                <p className='text-center'>
+                <p className='text-center text-sm'>
                     {isSignIn ? "No account yet?" : "Have an account already?"}
                     <Link
                         href={!isSignIn ? "/sign-in" : "/sign-up"}
-                        className="font-bold text-primary ml-1"
+                        className="font-bold text-primary-200 ml-1 inline-block py-2"
                     >
                         {!isSignIn ? "Sign in" : "Sign up"}
                     </Link>

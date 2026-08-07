@@ -17,28 +17,22 @@ const Page = async ({ params }: RouteParams) => {
 
     return (
        <>
-           <div className='flex flex-row gap-4  justify-between mt-10'>
+           <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4'>
 
-               <div className='flex flex-row gap-4 items-center max-sm:flex-row'>
-
-                   <div className='flex flex-row gap-4 items-center'>
-
-                       <Image src={getRandomInterviewCover()}
-                              alt="coverImage"
-                              width={40}
-                              height={40}
-                              className='rounded-full object-cover  size-[40px] '
-                       />
-                       <h3 className='capitalize'>{interview.role} Interview</h3>
-
-
-
-                   </div>
-                   <InterviewSkills category={interview.category} skills={interview.techstack} />
-
+               <div className='flex flex-row items-center gap-3 min-w-0'>
+                   <Image src={getRandomInterviewCover()}
+                          alt=""
+                          width={40}
+                          height={40}
+                          className='rounded-full object-cover size-10 shrink-0'
+                   />
+                   <h3 className='capitalize min-w-0'>{interview.role} Interview</h3>
                </div>
 
-               <p className='bg-dark-200 px-4 py-2 rounded-lg h-fit capitalize'>{interview.type}</p>
+               <div className='flex flex-row items-center justify-between gap-3 sm:justify-end'>
+                   <InterviewSkills category={interview.category} skills={interview.techstack} />
+                   <p className='bg-dark-200 px-3 py-1.5 rounded-lg h-fit capitalize text-xs whitespace-nowrap sm:px-4 sm:py-2 sm:text-sm'>{interview.type}</p>
+               </div>
 
            </div>
            <Agent

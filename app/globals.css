@@ -60,6 +60,9 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+
+  /* Height of the mobile tab bar, excluding the home-indicator inset. */
+  --tab-bar-height: 4rem;
 }
 
 .dark {
@@ -138,17 +141,48 @@
   * {
     @apply border-border outline-ring/50;
   }
+
+  html {
+    /* Landscape rotation must not inflate type on iOS. */
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
   body {
     @apply bg-background text-foreground;
+    /* No rubber-band bounce revealing the browser chrome behind the app. */
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
   }
+
+  /* Taps should feel immediate, not wait out the double-tap-zoom delay. */
+  a,
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  /* Anything under 16px makes iOS Safari zoom the page on focus. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
   p {
     @apply text-light-100;
   }
+  h1 {
+    @apply text-2xl font-semibold sm:text-3xl lg:text-4xl;
+  }
   h2 {
-    @apply text-3xl font-semibold;
+    @apply text-xl font-semibold sm:text-2xl lg:text-3xl;
   }
   h3 {
-    @apply text-2xl font-semibold;
+    @apply text-lg font-semibold sm:text-xl lg:text-2xl;
   }
   ul {
     @apply list-disc list-inside;
@@ -156,11 +190,20 @@
   li {
     @apply text-light-100;
   }
+
+  /* Long role names and tech stacks must not push the page sideways. */
+  h1,
+  h2,
+  h3,
+  p,
+  li {
+    overflow-wrap: anywhere;
+  }
 }
 
 @layer components {
   .btn-call {
-    @apply inline-block px-7 py-3 font-bold text-sm leading-5 text-white transition-colors duration-150 bg-success-100 border border-transparent rounded-full shadow-sm focus:outline-none focus:shadow-2xl active:bg-success-200 hover:bg-success-200 min-w-28 cursor-pointer items-center justify-center overflow-visible;
+    @apply inline-flex items-center justify-center px-6 py-3 font-bold text-sm leading-5 text-white transition-colors duration-150 bg-success-100 border border-transparent rounded-full shadow-sm focus:outline-none active:bg-success-200 hover:bg-success-200 min-w-28 min-h-12 cursor-pointer overflow-visible;
 
     .span {
       @apply bg-success-100 h-[85%] w-[65%];
@@ -168,25 +211,22 @@
   }
 
   .btn-disconnect {
-    @apply inline-block px-7 py-3 text-sm font-bold leading-5 text-white transition-colors duration-150 bg-destructive-100 border border-transparent rounded-full shadow-sm focus:outline-none focus:shadow-2xl active:bg-destructive-200 hover:bg-destructive-200 min-w-28;
+    @apply inline-flex items-center justify-center px-6 py-3 text-sm font-bold leading-5 text-white transition-colors duration-150 bg-destructive-100 border border-transparent rounded-full shadow-sm focus:outline-none active:bg-destructive-200 hover:bg-destructive-200 min-w-28 min-h-12;
   }
 
-  .btn-upload {
-    @apply flex min-h-14 w-full items-center justify-center gap-1.5 rounded-md;
-  }
   .btn-primary {
-    @apply w-fit !bg-primary-200 !text-dark-100 hover:!bg-primary-200/80 !rounded-full !font-bold px-5 cursor-pointer min-h-10;
+    @apply !bg-primary-200 !text-dark-100 hover:!bg-primary-200/80 active:!bg-primary-200/70 !rounded-full !font-bold px-5 cursor-pointer min-h-11 w-full sm:w-fit;
   }
   .btn-secondary {
-    @apply w-fit !bg-dark-200 !text-primary-200 hover:!bg-dark-200/80 !rounded-full !font-bold px-5 cursor-pointer min-h-10;
+    @apply !bg-dark-200 !text-primary-200 hover:!bg-dark-200/80 active:!bg-dark-200/70 !rounded-full !font-bold px-5 cursor-pointer min-h-11 w-full sm:w-fit;
   }
 
   .btn-upload {
-    @apply bg-dark-200 rounded-full min-h-12 px-5 cursor-pointer border border-input  overflow-hidden;
+    @apply flex bg-dark-200 rounded-full min-h-12 w-full items-center justify-center gap-1.5 px-5 cursor-pointer border border-input overflow-hidden;
   }
 
   .card-border {
-    @apply border-gradient p-0.5 rounded-2xl w-fit;
+    @apply border-gradient p-0.5 rounded-2xl w-full;
   }
 
   .card {
@@ -197,31 +237,62 @@
     @apply w-full;
 
     .label {
-      @apply !text-light-100 !font-normal;
+      @apply !text-light-100 !font-normal !text-sm;
     }
 
     .input {
-      @apply !bg-dark-200 !rounded-full !min-h-12 !px-5 placeholder:!text-light-100;
+      @apply !bg-dark-200 !rounded-full !min-h-12 !px-5 !text-base placeholder:!text-light-100/60;
     }
 
     .btn {
-      @apply !w-full !bg-primary-200 !text-dark-100 hover:!bg-primary-200/80 !rounded-full !min-h-10 !font-bold !px-5 cursor-pointer;
+      @apply !w-full !bg-primary-200 !text-dark-100 hover:!bg-primary-200/80 active:!bg-primary-200/70 !rounded-full !min-h-12 !font-bold !px-5 cursor-pointer;
     }
   }
 
+  /* ---------- Mobile app shell ---------- */
+
+  .app-bar {
+    @apply sticky top-0 z-50 border-b border-white/5 bg-dark-100/80 backdrop-blur-md supports-[backdrop-filter]:bg-dark-100/60;
+
+    padding-top: env(safe-area-inset-top);
+  }
+
+  /* Gutters match .root-layout so the logo lines up with the content below. */
+  .app-bar-inner {
+    @apply mx-auto flex w-full max-w-7xl items-center justify-between gap-3 min-h-14 px-4 sm:px-6 lg:px-16;
+  }
+
+  .tab-bar {
+    @apply fixed inset-x-0 bottom-0 z-50 flex items-stretch justify-around border-t border-white/5 bg-dark-100/90 backdrop-blur-md supports-[backdrop-filter]:bg-dark-100/75 md:hidden;
+
+    padding-bottom: env(safe-area-inset-bottom);
+    height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+  }
+
+  .tab-item {
+    @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-light-400 transition-colors active:text-primary-100;
+
+    /* Comfortably above the 44px minimum touch target. */
+    min-height: var(--tab-bar-height);
+  }
+
+  .tab-item[data-active="true"] {
+    @apply text-primary-200;
+  }
+
   .call-view {
-    @apply flex sm:flex-row flex-col gap-10 items-center justify-between w-full;
+    @apply flex flex-col gap-4 items-stretch justify-between w-full sm:flex-row sm:gap-10 sm:items-center;
 
     h3 {
-      @apply text-center text-primary-100 mt-5;
+      @apply text-center text-primary-100 mt-3 sm:mt-5;
     }
 
     .card-interviewer {
-      @apply flex-center flex-col gap-2 p-7 h-[400px] blue-gradient-dark rounded-lg border-2 border-primary-200/50 flex-1 sm:basis-1/2 w-full;
+      @apply flex-center flex-col gap-2 p-5 h-56 blue-gradient-dark rounded-2xl border-2 border-primary-200/50 flex-1 w-full sm:h-[400px] sm:p-7 sm:basis-1/2;
     }
 
     .avatar {
-      @apply z-10 flex items-center justify-center blue-gradient rounded-full size-[120px] relative;
+      @apply z-10 flex items-center justify-center blue-gradient rounded-full size-20 relative sm:size-[120px];
 
       .animate-speak {
         @apply absolute inline-flex size-5/6 animate-ping rounded-full bg-primary-200 opacity-75;
@@ -229,11 +300,11 @@
     }
 
     .card-border {
-      @apply border-gradient p-0.5 rounded-2xl flex-1 sm:basis-1/2 w-full h-[400px] max-md:hidden;
+      @apply border-gradient p-0.5 rounded-2xl flex-1 w-full h-56 sm:basis-1/2 sm:h-[400px];
     }
 
     .card-content {
-      @apply flex flex-col gap-2 justify-center items-center p-7 dark-gradient rounded-2xl min-h-full;
+      @apply flex flex-col gap-2 justify-center items-center p-5 dark-gradient rounded-2xl min-h-full sm:p-7;
     }
   }
 
@@ -241,40 +312,54 @@
     @apply border-gradient p-0.5 rounded-2xl w-full;
 
     .transcript {
-      @apply dark-gradient rounded-2xl  min-h-12 px-5 py-3 flex items-center justify-center;
+      @apply dark-gradient rounded-2xl min-h-12 px-4 py-3 flex items-center justify-center sm:px-5;
 
       p {
-        @apply text-lg text-center text-white;
+        @apply text-base text-center text-white sm:text-lg;
       }
     }
   }
 
   .section-feedback {
-    @apply flex flex-col gap-8 max-w-5xl mx-auto max-sm:px-4 text-lg leading-7;
+    @apply flex flex-col gap-6 w-full max-w-5xl mx-auto text-base leading-relaxed sm:gap-8 sm:text-lg sm:leading-7;
 
     .buttons {
-      @apply flex w-full justify-evenly gap-4 max-sm:flex-col max-sm:items-center;
+      @apply flex w-full flex-col gap-3 sm:flex-row sm:justify-evenly sm:gap-4;
     }
   }
 
   .auth-layout {
-    @apply flex items-center justify-center mx-auto max-w-7xl min-h-screen max-sm:px-4 max-sm:py-8;
+    @apply flex items-center justify-center mx-auto w-full max-w-7xl min-h-dvh px-4 py-8 sm:px-6;
+
+    padding-top: calc(2rem + env(safe-area-inset-top));
+    padding-bottom: calc(2rem + env(safe-area-inset-bottom));
   }
 
   .root-layout {
-    @apply flex mx-auto max-w-7xl flex-col gap-12 my-12 px-16 max-sm:px-4 max-sm:my-8;
+    @apply flex w-full mx-auto max-w-7xl flex-col gap-8 px-4 pt-5 sm:gap-10 sm:px-6 sm:pt-8 lg:gap-12 lg:px-16;
+
+    /* Clear the fixed tab bar on phones; plain page padding from md up. */
+    padding-bottom: calc(
+      var(--tab-bar-height) + env(safe-area-inset-bottom) + 1.5rem
+    );
+  }
+
+  @media (min-width: 768px) {
+    .root-layout {
+      padding-bottom: 3rem;
+    }
   }
 
   .card-cta {
-    @apply flex flex-row blue-gradient-dark rounded-3xl px-16 py-6 items-center justify-between max-sm:px-4;
+    @apply flex flex-col gap-5 blue-gradient-dark rounded-2xl px-5 py-6 items-start justify-between sm:rounded-3xl sm:px-8 md:flex-row md:items-center lg:px-16;
   }
 
   .interviews-section {
-    @apply flex flex-wrap gap-4 max-lg:flex-col w-full items-stretch;
+    @apply grid w-full grid-cols-1 gap-4 items-stretch sm:grid-cols-2 xl:grid-cols-3;
   }
 
   .interview-text {
-    @apply text-lg text-center text-white;
+    @apply text-base text-center text-white sm:text-lg;
   }
 
   .progress {
@@ -282,15 +367,48 @@
   }
 
   .tech-tooltip {
-    @apply absolute bottom-full mb-1 hidden group-hover:flex px-2 py-1 text-xs text-white bg-gray-700 rounded-md shadow-md;
+    @apply absolute bottom-full mb-1 hidden group-hover:flex px-2 py-1 text-xs text-white bg-gray-700 rounded-md shadow-md whitespace-nowrap;
   }
 
   .card-interview {
-    @apply dark-gradient rounded-2xl min-h-full flex flex-col p-6 relative overflow-hidden gap-10 justify-between;
+    @apply dark-gradient rounded-2xl min-h-full flex flex-col p-5 relative overflow-hidden gap-6 justify-between sm:p-6;
 
     .badge-text {
-      @apply text-sm font-semibold capitalize;
+      @apply text-xs font-semibold capitalize sm:text-sm;
     }
+  }
+
+  /* Horizontally scrollable stat strip — phones get a swipe, wide screens a row. */
+  .stat-strip {
+    @apply flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 sm:overflow-visible sm:pb-0;
+
+    scrollbar-width: none;
+  }
+
+  .stat-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* "Add to home screen" sheet. Sits above the tab bar so it never covers
+     navigation, and above the home indicator on gesture-nav phones. */
+  .install-sheet {
+    @apply fixed inset-x-0 z-[70] px-3 sm:left-auto sm:right-4 sm:w-96;
+
+    bottom: calc(
+      var(--tab-bar-height) + env(safe-area-inset-bottom) + 0.75rem
+    );
+  }
+
+  @media (min-width: 768px) {
+    .install-sheet {
+      bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
+    }
+  }
+
+  /* Same gradient hairline as .card-border, spelled out — Tailwind cannot
+     @apply another class from this same layer. */
+  .stat-card {
+    @apply border-gradient p-0.5 rounded-2xl shrink-0 basis-[45%] snap-start sm:shrink sm:basis-0 sm:flex-1;
   }
 }
 
@@ -318,8 +436,34 @@
   @apply flex items-center justify-center;
 }
 
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@utility safe-px {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
 @utility animate-fadeIn {
   animation: fadeIn 0.3s ease-in-out;
+}
+
+@utility animate-slide-up {
+  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes fadeIn {
@@ -330,5 +474,28 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Respect the OS "reduce motion" setting — several screens here pulse and ping. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
+import { Mic, MicOff, PhoneOff, SendHorizonal } from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -457,326 +458,352 @@ const Agent = ({
         }
     };
 
+    // The live call takes over the screen on a phone; the generate view stays a
+    // card inside the page, above the tab bar.
+    const isCallMode = type === "interview";
+
+    const statusPill =
+        callStatus === CallStatus.ACTIVE
+            ? {
+                  label: "Live",
+                  className: "border-green-400/40 bg-green-400/10 text-green-300",
+                  dot: "bg-green-400 animate-pulse",
+              }
+            : callStatus === CallStatus.CONNECTING
+                ? {
+                      label: "Connecting",
+                      className: "border-yellow-400/40 bg-yellow-400/10 text-yellow-300",
+                      dot: "bg-yellow-400 animate-pulse",
+                  }
+                : callStatus === CallStatus.FINISHED
+                    ? {
+                          label: "Session complete",
+                          className: "border-slate-500/40 bg-slate-500/10 text-slate-300",
+                          dot: "bg-slate-400",
+                      }
+                    : {
+                          label: "Ready to start",
+                          className: "border-slate-600/50 bg-slate-800/60 text-slate-300",
+                          dot: "bg-slate-500",
+                      };
+
+    const aiStatusText =
+        callStatus === CallStatus.ACTIVE
+            ? isSpeaking
+                ? "Speaking…"
+                : "Listening…"
+            : callStatus === CallStatus.CONNECTING
+                ? "Connecting…"
+                : callStatus === CallStatus.FINISHED
+                    ? "Done"
+                    : "Ready";
+
     return (
-        <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 relative overflow-hidden">
-            {/* Animated background elements */}
-            <div className="absolute inset-0 overflow-hidden">
-                <div className="absolute -top-40 -right-40 w-80 h-80 bg-purple-500 rounded-full mix-blend-multiply filter blur-xl opacity-20 animate-pulse"></div>
-                <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-cyan-500 rounded-full mix-blend-multiply filter blur-xl opacity-20 animate-pulse animation-delay-2000"></div>
-                <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-indigo-500 rounded-full mix-blend-multiply filter blur-xl opacity-10 animate-pulse animation-delay-4000"></div>
+        <div
+            className={cn(
+                "relative isolate border border-slate-700/40 bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 shadow-2xl rounded-2xl sm:rounded-3xl",
+                // Break out of the page gutter so the call fills a phone screen.
+                isCallMode && "-mx-4 sm:mx-0"
+            )}
+        >
+            {/* Ambient glow — clipped to the card and never interactive. */}
+            <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
+                <div className="absolute -right-20 -top-20 size-56 rounded-full bg-purple-500 opacity-20 blur-3xl sm:size-80" />
+                <div className="absolute -bottom-20 -left-20 size-56 rounded-full bg-cyan-500 opacity-20 blur-3xl sm:size-80" />
+                <div className="absolute left-1/2 top-1/2 size-64 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-500 opacity-10 blur-3xl sm:size-96" />
             </div>
 
-            {/* Neural network pattern overlay */}
-            <div className="absolute inset-0 opacity-10">
-                <div className="absolute top-1/4 left-1/4 w-2 h-2 bg-cyan-400 rounded-full animate-ping"></div>
-                <div className="absolute top-1/2 left-1/3 w-1 h-1 bg-purple-400 rounded-full animate-ping animation-delay-1000"></div>
-                <div className="absolute top-1/3 right-1/4 w-1.5 h-1.5 bg-indigo-400 rounded-full animate-ping animation-delay-2000"></div>
-                <div className="absolute bottom-1/3 left-1/2 w-1 h-1 bg-pink-400 rounded-full animate-ping animation-delay-3000"></div>
-            </div>
-
-            <div className="relative z-10 container mx-auto px-4 py-8 h-screen flex flex-col">
+            <div className="relative flex flex-col gap-4 px-4 pt-5 sm:gap-6 sm:px-6 sm:pt-7">
                 {/* Header */}
-                <div className="text-center mb-8">
-                    <h1 className="text-4xl font-bold text-white mb-2 bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-                        AI Interview Session
-                    </h1>
-                    <div className="w-32 h-1 bg-gradient-to-r from-cyan-400 to-purple-400 mx-auto rounded-full"></div>
+                <div className="flex flex-col items-center gap-2 text-center">
+                    <h2 className="bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text font-bold text-transparent">
+                        {isCallMode ? "AI Interview Session" : "Talk it through"}
+                    </h2>
+                    <span
+                        className={cn(
+                            "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider",
+                            statusPill.className
+                        )}
+                    >
+                        <span className={cn("size-1.5 rounded-full", statusPill.dot)} />
+                        {statusPill.label}
+                    </span>
                 </div>
 
-                {/* Main interview view */}
-                <div className="flex-1 flex flex-col lg:flex-row gap-8 items-center justify-center">
-                    {/* AI Interviewer Card */}
-                    <div className="relative group">
-                        <div className="absolute -inset-0.5 bg-gradient-to-r from-cyan-400 to-purple-600 rounded-2xl blur opacity-75 group-hover:opacity-100 transition duration-1000 group-hover:duration-200 animate-tilt"></div>
-                        <div className="relative bg-slate-800/90 backdrop-blur-sm rounded-2xl p-8 border border-slate-700/50 shadow-2xl">
-                            <div className="text-center">
-                                <div className="relative inline-block mb-4">
-                                    <div className={cn(
-                                        "w-24 h-24 rounded-full overflow-hidden border-4 transition-all duration-300",
+                {/* Participants — side by side on a phone, roomier from sm up. */}
+                <div className="grid grid-cols-2 gap-3 sm:flex sm:items-stretch sm:justify-center sm:gap-6">
+                    {/* AI interviewer */}
+                    <div className="rounded-2xl border border-slate-700/50 bg-slate-800/80 p-4 backdrop-blur-sm sm:max-w-xs sm:flex-1 sm:p-6">
+                        <div className="flex flex-col items-center text-center">
+                            <div className="relative mb-3">
+                                <div
+                                    className={cn(
+                                        "size-16 overflow-hidden rounded-full border-4 transition-all duration-300 sm:size-24",
                                         isSpeaking
-                                            ? "border-cyan-400 shadow-[0_0_30px_rgba(6,182,212,0.5)] animate-pulse"
+                                            ? "border-cyan-400 shadow-[0_0_24px_rgba(6,182,212,0.5)]"
                                             : "border-slate-600"
-                                    )}>
-                                        <Image
-                                            src="/ai-avatar.png"
-                                            alt="AI"
-                                            width={96}
-                                            height={96}
-                                            className="object-cover w-full h-full"
-                                        />
-                                    </div>
-
-                                    {/* Speaking indicator */}
-                                    {isSpeaking && (
-                                        <div className="absolute -inset-2 border-2 border-cyan-400 rounded-full animate-ping"></div>
                                     )}
-
-                                    {/* Status indicator */}
-                                    <div className={cn(
-                                        "absolute -bottom-1 -right-1 w-6 h-6 rounded-full border-2 border-slate-800 flex items-center justify-center",
-                                        callStatus === "ACTIVE"
-                                            ? "bg-green-500 animate-pulse"
-                                            : callStatus === "CONNECTING"
-                                                ? "bg-yellow-500 animate-spin"
-                                                : "bg-slate-500"
-                                    )}>
-                                        <div className="w-2 h-2 rounded-full bg-white"></div>
-                                    </div>
+                                >
+                                    <Image
+                                        src="/ai-avatar.png"
+                                        alt="AI interviewer"
+                                        width={96}
+                                        height={96}
+                                        className="size-full object-cover"
+                                    />
                                 </div>
 
-                                <h3 className="text-xl font-bold text-white mb-2">AI Interviewer</h3>
-                                <p className="text-sm text-slate-400">
-                                    {callStatus === "ACTIVE" ? (isSpeaking ? "Speaking..." : "Listening...") :
-                                        callStatus === "CONNECTING" ? "Connecting..." :
-                                            callStatus === "FINISHED" ? "Session Complete" :
-                                                "Ready to Start"}
-                                </p>
+                                {isSpeaking && (
+                                    <span className="absolute -inset-1.5 animate-ping rounded-full border-2 border-cyan-400" />
+                                )}
+
+                                <span
+                                    className={cn(
+                                        "absolute -bottom-0.5 -right-0.5 size-5 rounded-full border-2 border-slate-800",
+                                        callStatus === CallStatus.ACTIVE
+                                            ? "bg-green-500"
+                                            : callStatus === CallStatus.CONNECTING
+                                                ? "bg-yellow-500 animate-pulse"
+                                                : "bg-slate-500"
+                                    )}
+                                />
                             </div>
+
+                            <p className="text-sm font-bold text-white sm:text-base">
+                                AI Interviewer
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-400 sm:text-xs">
+                                {aiStatusText}
+                            </p>
                         </div>
                     </div>
 
-                    {/* Connection visualization */}
-                    <div className="hidden lg:flex flex-col items-center justify-center">
+                    {/* Connection visualisation — decoration, desktop only. */}
+                    <div className="hidden lg:flex lg:flex-col lg:items-center lg:justify-center">
                         <div className="flex items-center space-x-2">
                             {[...Array(5)].map((_, i) => (
                                 <div
                                     key={i}
                                     className={cn(
-                                        "w-2 h-2 rounded-full transition-all duration-300",
-                                        callStatus === "ACTIVE"
+                                        "size-2 rounded-full transition-all duration-300",
+                                        callStatus === CallStatus.ACTIVE
                                             ? "bg-cyan-400 animate-pulse"
-                                            : callStatus === "CONNECTING"
+                                            : callStatus === CallStatus.CONNECTING
                                                 ? "bg-yellow-400 animate-bounce"
-                                                : "bg-slate-600",
-                                        `animation-delay-${i * 100}`
+                                                : "bg-slate-600"
                                     )}
+                                    style={{ animationDelay: `${i * 100}ms` }}
                                 />
                             ))}
                         </div>
-                        <div className="text-xs text-slate-400 mt-2 uppercase tracking-wider">
-                            {callStatus === "ACTIVE" ? "Live Connection" :
-                                callStatus === "CONNECTING" ? "Establishing..." :
-                                    "Disconnected"}
+                        <div className="mt-2 text-xs uppercase tracking-wider text-slate-400">
+                            {callStatus === CallStatus.ACTIVE
+                                ? "Live Connection"
+                                : callStatus === CallStatus.CONNECTING
+                                    ? "Establishing…"
+                                    : "Disconnected"}
                         </div>
                     </div>
 
-                    {/* User Card */}
-                    <div className="relative group">
-                        <div className="absolute -inset-0.5 bg-gradient-to-r from-purple-600 to-pink-600 rounded-2xl blur opacity-75 group-hover:opacity-100 transition duration-1000 group-hover:duration-200 animate-tilt"></div>
-                        <div className="relative bg-slate-800/90 backdrop-blur-sm rounded-2xl p-8 border border-slate-700/50 shadow-2xl">
-                            <div className="text-center">
-                                <div className="relative inline-block mb-4">
-                                    <div className={cn(
-                                        "w-24 h-24 rounded-full overflow-hidden border-4 transition-all duration-200",
+                    {/* Candidate */}
+                    <div className="rounded-2xl border border-slate-700/50 bg-slate-800/80 p-4 backdrop-blur-sm sm:max-w-xs sm:flex-1 sm:p-6">
+                        <div className="flex flex-col items-center text-center">
+                            <div className="relative mb-3">
+                                <div
+                                    className={cn(
+                                        "size-16 overflow-hidden rounded-full border-4 transition-all duration-200 sm:size-24",
                                         isUserSpeaking
-                                            ? "border-green-400 shadow-[0_0_30px_rgba(74,222,128,0.5)]"
-                                            : "border-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.3)]"
-                                    )}>
-                                        <Image
-                                            src="/user-avatar.png"
-                                            alt="User"
-                                            width={96}
-                                            height={96}
-                                            className="object-cover w-full h-full"
-                                        />
-                                    </div>
+                                            ? "border-green-400 shadow-[0_0_24px_rgba(74,222,128,0.5)]"
+                                            : "border-purple-500 shadow-[0_0_16px_rgba(168,85,247,0.3)]"
+                                    )}
+                                >
+                                    <Image
+                                        src="/user-avatar.png"
+                                        alt=""
+                                        width={96}
+                                        height={96}
+                                        className="size-full object-cover"
+                                    />
+                                </div>
 
-                                    {/* User status indicator */}
-                                    <div className={cn(
-                                        "absolute -bottom-1 -right-1 w-6 h-6 rounded-full border-2 border-slate-800 flex items-center justify-center",
+                                <span
+                                    className={cn(
+                                        "absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border-2 border-slate-800",
                                         isMuted ? "bg-red-500" : "bg-blue-500"
-                                    )}>
-                                        <div className="w-2 h-2 rounded-full bg-white"></div>
-                                    </div>
-                                </div>
-
-                                <h3 className="text-xl font-bold text-white mb-2">{userName}</h3>
-                                <p className="text-sm text-slate-400 mb-3">Candidate</p>
-
-                                {/* Live mic meter — if these bars never move while
-                                    you talk, the browser is not capturing audio. */}
-                                <div className="flex items-end justify-center gap-1 h-6">
-                                    {[...Array(7)].map((_, i) => {
-                                        const active = callStatus === "ACTIVE" && micLevel * 7 > i;
-                                        return (
-                                            <div
-                                                key={i}
-                                                className={cn(
-                                                    "w-1.5 rounded-full transition-all duration-100",
-                                                    active ? "bg-green-400" : "bg-slate-600"
-                                                )}
-                                                style={{ height: active ? `${8 + i * 2.5}px` : "6px" }}
-                                            />
-                                        );
-                                    })}
-                                </div>
-                                <p className="text-[11px] text-slate-500 mt-2 uppercase tracking-wider">
-                                    {callStatus !== "ACTIVE"
-                                        ? "Mic idle"
-                                        : isMuted
-                                            ? "Muted"
-                                            : isUserSpeaking
-                                                ? "Hearing you"
-                                                : "Waiting for speech"}
-                                </p>
+                                    )}
+                                >
+                                    {isMuted ? (
+                                        <MicOff className="size-2.5 text-white" />
+                                    ) : (
+                                        <Mic className="size-2.5 text-white" />
+                                    )}
+                                </span>
                             </div>
+
+                            <p className="max-w-full truncate text-sm font-bold text-white sm:text-base">
+                                {userName}
+                            </p>
+
+                            {/* Live mic meter — if these bars never move while you
+                                talk, the browser is not capturing audio. */}
+                            <div className="mt-2 flex h-5 items-end justify-center gap-1">
+                                {[...Array(7)].map((_, i) => {
+                                    const active =
+                                        callStatus === CallStatus.ACTIVE && micLevel * 7 > i;
+
+                                    return (
+                                        <div
+                                            key={i}
+                                            className={cn(
+                                                "w-1 rounded-full transition-all duration-100 sm:w-1.5",
+                                                active ? "bg-green-400" : "bg-slate-600"
+                                            )}
+                                            style={{ height: active ? `${7 + i * 2}px` : "5px" }}
+                                        />
+                                    );
+                                })}
+                            </div>
+
+                            <p className="mt-1.5 text-[10px] uppercase tracking-wider text-slate-500 sm:text-[11px]">
+                                {callStatus !== CallStatus.ACTIVE
+                                    ? "Mic idle"
+                                    : isMuted
+                                        ? "Muted"
+                                        : isUserSpeaking
+                                            ? "Hearing you"
+                                            : "Waiting"}
+                            </p>
                         </div>
                     </div>
                 </div>
 
-                {/* Transcript Display */}
+                {/* Transcript */}
                 {(messages.length > 0 || partialTranscript) && (
-                    <div className="mt-8 relative">
-                        <div className="absolute -inset-0.5 bg-gradient-to-r from-cyan-400 to-purple-600 rounded-xl blur opacity-30"></div>
-                        <div className="relative bg-slate-800/95 backdrop-blur-sm rounded-xl p-6 border border-slate-700/50 shadow-2xl">
-                            <div className="flex items-center justify-between mb-4">
-                                <h4 className="text-lg font-semibold text-white flex items-center">
-                                    <div className="w-3 h-3 bg-green-500 rounded-full mr-2 animate-pulse"></div>
-                                    Live Transcript
-                                </h4>
-                                <div className="text-xs text-slate-400 uppercase tracking-wider">
-                                    {messages.length} Messages
-                                </div>
-                            </div>
+                    <div className="rounded-2xl border border-slate-700/50 bg-slate-800/90 p-4 backdrop-blur-sm sm:p-5">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                            <h4 className="flex items-center text-sm font-semibold text-white sm:text-base">
+                                <span className="mr-2 size-2.5 animate-pulse rounded-full bg-green-500" />
+                                Live Transcript
+                            </h4>
+                            <span className="text-[11px] uppercase tracking-wider text-slate-400">
+                                {messages.length} messages
+                            </span>
+                        </div>
 
-                            <div className="max-h-32 overflow-y-auto">
-                                <p className="text-slate-300 leading-relaxed animate-fadeIn">
-                                    {lastMessage}
+                        <div className="max-h-28 overflow-y-auto overscroll-contain no-scrollbar sm:max-h-40">
+                            <p className="animate-fadeIn text-sm leading-relaxed text-slate-300 sm:text-base">
+                                {lastMessage}
+                            </p>
+                            {partialTranscript && (
+                                <p className="mt-1 text-sm italic leading-relaxed text-slate-400">
+                                    {partialTranscript}
                                 </p>
-                                {partialTranscript && (
-                                    <p className="text-slate-400 italic leading-relaxed mt-1">
-                                        {partialTranscript}
-                                    </p>
-                                )}
-                            </div>
+                            )}
                         </div>
                     </div>
                 )}
 
                 {/* Typed answer — fallback when the mic is unavailable, and for
                     anything easier to type than to say (code, names, numbers). */}
-                {callStatus === "ACTIVE" && (
-                    <div className="mt-4 relative">
-                        <div className="absolute -inset-0.5 bg-gradient-to-r from-purple-600 to-pink-600 rounded-xl blur opacity-25"></div>
-                        <div className="relative bg-slate-800/95 backdrop-blur-sm rounded-xl p-4 border border-slate-700/50 shadow-2xl">
-                            <div className="flex items-end gap-3">
-                                <textarea
-                                    value={typedInput}
-                                    onChange={(e) => setTypedInput(e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === "Enter" && !e.shiftKey) {
-                                            e.preventDefault();
-                                            handleSendTyped();
-                                        }
-                                    }}
-                                    rows={1}
-                                    placeholder="Type your answer instead… (Enter to send, Shift+Enter for a new line)"
-                                    className="flex-1 resize-none bg-slate-900/70 text-slate-200 placeholder:text-slate-500 rounded-lg px-4 py-3 border border-slate-700/60 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 transition"
-                                />
+                {callStatus === CallStatus.ACTIVE && (
+                    <div className="rounded-2xl border border-slate-700/50 bg-slate-800/90 p-3 backdrop-blur-sm sm:p-4">
+                        <div className="flex items-end gap-2">
+                            <textarea
+                                value={typedInput}
+                                onChange={(e) => setTypedInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter" && !e.shiftKey) {
+                                        e.preventDefault();
+                                        handleSendTyped();
+                                    }
+                                }}
+                                rows={1}
+                                placeholder="Type your answer instead…"
+                                className="min-h-12 flex-1 resize-none rounded-xl border border-slate-700/60 bg-slate-900/70 px-4 py-3 text-base text-slate-200 transition placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400"
+                            />
 
-                                <button
-                                    type="button"
-                                    onClick={toggleMute}
-                                    title={isMuted ? "Unmute microphone" : "Mute microphone"}
-                                    className={cn(
-                                        "px-4 py-3 rounded-lg font-medium border transition-all duration-200",
-                                        isMuted
-                                            ? "bg-red-500/20 border-red-500/60 text-red-300 hover:bg-red-500/30"
-                                            : "bg-slate-900/70 border-slate-700/60 text-slate-300 hover:bg-slate-700/50"
-                                    )}
-                                >
-                                    {isMuted ? "Unmute" : "Mute"}
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={handleSendTyped}
-                                    disabled={!typedInput.trim()}
-                                    className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-600 text-white font-semibold rounded-lg shadow-lg hover:shadow-cyan-500/25 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                                >
-                                    Send
-                                </button>
-                            </div>
+                            <button
+                                type="button"
+                                onClick={handleSendTyped}
+                                disabled={!typedInput.trim()}
+                                aria-label="Send typed answer"
+                                className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-cyan-500 to-purple-600 text-white shadow-lg transition-all duration-200 active:scale-95 disabled:opacity-40"
+                            >
+                                <SendHorizonal className="size-5" />
+                            </button>
                         </div>
                     </div>
                 )}
 
                 {/* Post-call work: generating questions or scoring answers */}
                 {statusNote && (
-                    <div className="mt-6 flex items-center justify-center gap-3 text-slate-300">
-                        <div className="w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                    <div className="flex items-center justify-center gap-3 text-slate-300">
+                        <span className="size-5 animate-spin rounded-full border-2 border-cyan-400 border-t-transparent" />
                         <span className="text-sm tracking-wide">{statusNote}</span>
                     </div>
                 )}
+            </div>
 
-                {/* Control Buttons */}
-                <div className="flex justify-center mt-8">
-                    {callStatus !== "ACTIVE" ? (
-                        <button
-                            className="group relative px-8 py-4 bg-gradient-to-r from-cyan-500 to-purple-600 text-white font-bold text-lg rounded-xl shadow-2xl hover:shadow-cyan-500/25 transition-all duration-300 transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-                            onClick={handleCall}
-                            disabled={callStatus === CallStatus.CONNECTING || !!statusNote}
-                        >
-                            {/* Button background effect */}
-                            <div className="absolute inset-0 bg-gradient-to-r from-cyan-600 to-purple-700 rounded-xl blur opacity-0 group-hover:opacity-100 transition duration-300 -z-10"></div>
-
-                            {/* Connecting animation */}
-                            {callStatus === "CONNECTING" && (
-                                <div className="absolute inset-0 bg-gradient-to-r from-cyan-400 to-purple-500 rounded-xl animate-pulse"></div>
+            {/* Controls. During a live call they stick to the bottom of the
+                viewport, which on a phone is the only place a thumb reaches
+                without moving; the tab bar hides itself on that route. */}
+            <div
+                className={cn(
+                    "z-30 flex items-center gap-3 px-4 pb-5 pt-4 sm:px-6 sm:pb-7",
+                    isCallMode &&
+                        "sticky bottom-0 rounded-b-2xl border-t border-white/10 bg-slate-900/90 backdrop-blur-md pb-[calc(env(safe-area-inset-bottom)_+_1.25rem)] sm:rounded-b-3xl"
+                )}
+            >
+                {callStatus !== CallStatus.ACTIVE ? (
+                    <button
+                        className="group relative min-h-14 w-full rounded-2xl bg-gradient-to-r from-cyan-500 to-purple-600 px-8 text-base font-bold text-white shadow-2xl transition-all duration-300 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 sm:mx-auto sm:w-auto sm:min-w-64"
+                        onClick={handleCall}
+                        disabled={callStatus === CallStatus.CONNECTING || !!statusNote}
+                    >
+                        <span className="flex items-center justify-center gap-2">
+                            {callStatus === CallStatus.CONNECTING && (
+                                <span className="size-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
                             )}
-
-                            <span className="relative flex items-center justify-center">
-                                {callStatus === "CONNECTING" && (
-                                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>
-                                )}
-                                {callStatus === "INACTIVE" || callStatus === "FINISHED" ? "Start Interview" : "Connecting..."}
-                            </span>
-                        </button>
-                    ) : (
+                            {callStatus === CallStatus.CONNECTING
+                                ? "Connecting…"
+                                : isCallMode
+                                    ? "Start Interview"
+                                    : "Start talking"}
+                        </span>
+                    </button>
+                ) : (
+                    <>
                         <button
-                            className="group relative px-8 py-4 bg-gradient-to-r from-red-500 to-red-600 text-white font-bold text-lg rounded-xl shadow-2xl hover:shadow-red-500/25 transition-all duration-300 transform hover:scale-105 active:scale-95"
+                            type="button"
+                            onClick={toggleMute}
+                            aria-pressed={isMuted}
+                            aria-label={isMuted ? "Unmute microphone" : "Mute microphone"}
+                            className={cn(
+                                "flex size-14 shrink-0 items-center justify-center rounded-2xl border transition-all duration-200 active:scale-95",
+                                isMuted
+                                    ? "border-red-500/60 bg-red-500/20 text-red-300"
+                                    : "border-slate-700/60 bg-slate-800/80 text-slate-200"
+                            )}
+                        >
+                            {isMuted ? (
+                                <MicOff className="size-5" />
+                            ) : (
+                                <Mic className="size-5" />
+                            )}
+                        </button>
+
+                        <button
+                            className="min-h-14 flex-1 rounded-2xl bg-gradient-to-r from-red-500 to-red-600 px-6 text-base font-bold text-white shadow-2xl transition-all duration-300 active:scale-[0.98] sm:flex-none sm:min-w-64"
                             onClick={handleDisconnect}
                         >
-                            <div className="absolute inset-0 bg-gradient-to-r from-red-600 to-red-700 rounded-xl blur opacity-0 group-hover:opacity-100 transition duration-300 -z-10"></div>
-
-                            <span className="relative flex items-center justify-center">
-                                <div className="w-2 h-2 bg-white rounded-full mr-2 animate-pulse"></div>
+                            <span className="flex items-center justify-center gap-2">
+                                <PhoneOff className="size-5" />
                                 End Interview
                             </span>
                         </button>
-                    )}
-                </div>
+                    </>
+                )}
             </div>
-
-            <style jsx>{`
-                @keyframes tilt {
-                    0%, 50%, 100% { transform: rotate(0deg); }
-                    25% { transform: rotate(1deg); }
-                    75% { transform: rotate(-1deg); }
-                }
-                
-                @keyframes fadeIn {
-                    from { opacity: 0; transform: translateY(10px); }
-                    to { opacity: 1; transform: translateY(0); }
-                }
-                
-                .animate-tilt {
-                    animation: tilt 10s infinite linear;
-                }
-                
-                .animate-fadeIn {
-                    animation: fadeIn 0.5s ease-out;
-                }
-                
-                .animation-delay-100 { animation-delay: 100ms; }
-                .animation-delay-200 { animation-delay: 200ms; }
-                .animation-delay-300 { animation-delay: 300ms; }
-                .animation-delay-400 { animation-delay: 400ms; }
-                .animation-delay-1000 { animation-delay: 1000ms; }
-                .animation-delay-2000 { animation-delay: 2000ms; }
-                .animation-delay-3000 { animation-delay: 3000ms; }
-                .animation-delay-4000 { animation-delay: 4000ms; }
-            `}</style>
         </div>
     );
 };

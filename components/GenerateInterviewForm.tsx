@@ -109,21 +109,23 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
         }
     };
 
+    // 16px text keeps iOS from zooming the viewport when a field takes focus,
+    // and min-h-12 keeps every control inside a comfortable thumb target.
     const fieldClass =
-        "w-full bg-slate-900/70 text-slate-200 placeholder:text-slate-500 rounded-lg px-4 py-2.5 border border-slate-700/60 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 transition";
+        "w-full bg-slate-900/70 text-slate-200 placeholder:text-slate-500 rounded-xl px-4 min-h-12 py-3 text-base border border-slate-700/60 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 transition";
     const labelClass = "block text-xs uppercase tracking-wider text-slate-400 mb-1.5";
 
     return (
-        <div className="relative mt-6">
+        <div className="relative">
             <div className="absolute -inset-0.5 bg-gradient-to-r from-cyan-400 to-purple-600 rounded-2xl blur opacity-25" />
             <form
                 onSubmit={handleSubmit}
-                className="relative bg-slate-800/95 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50 shadow-2xl"
+                className="relative bg-slate-800/95 backdrop-blur-sm rounded-2xl p-4 border border-slate-700/50 shadow-2xl sm:p-6"
             >
-                <h3 className="text-lg font-semibold text-white mb-1">
+                <h3 className="text-base font-semibold text-white mb-1 sm:text-lg">
                     Prefer to type it?
                 </h3>
-                <p className="text-sm text-slate-400 mb-5">
+                <p className="text-sm text-slate-400 mb-5 leading-relaxed">
                     Pick your track and role, and the questions are generated straight
                     away — no call needed.
                 </p>
@@ -140,7 +142,7 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
                                     type="button"
                                     onClick={() => handleCategoryChange(option.id)}
                                     aria-pressed={isActive}
-                                    className={`text-left rounded-xl px-4 py-3 border transition ${
+                                    className={`text-left rounded-xl px-4 py-3 min-h-14 border transition ${
                                         isActive
                                             ? "border-cyan-400 bg-cyan-400/10 shadow-lg shadow-cyan-500/10"
                                             : "border-slate-700/60 bg-slate-900/60 hover:border-slate-500"
@@ -247,7 +249,7 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
                             placeholder={domain.skillsPlaceholder}
                             className={fieldClass}
                         />
-                        <div className="flex flex-wrap gap-2 mt-2">
+                        <div className="flex flex-wrap items-center gap-2 mt-2">
                             {domain.skillSuggestions.map((skill) => {
                                 const isActive = selectedSkills.some(
                                     (item) => item.toLowerCase() === skill.toLowerCase()
@@ -259,7 +261,7 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
                                         type="button"
                                         onClick={() => toggleSkill(skill)}
                                         aria-pressed={isActive}
-                                        className={`text-xs px-3 py-1 rounded-full border transition ${
+                                        className={`text-xs px-3 min-h-9 rounded-full border transition ${
                                             isActive
                                                 ? "border-cyan-400 bg-cyan-400/15 text-cyan-200"
                                                 : "border-slate-700/60 bg-slate-900/60 text-slate-400 hover:border-slate-500"
@@ -291,7 +293,7 @@ const GenerateInterviewForm = ({ userId }: { userId?: string }) => {
                 <button
                     type="submit"
                     disabled={isGenerating}
-                    className="mt-6 w-full sm:w-auto px-8 py-3 bg-gradient-to-r from-cyan-500 to-purple-600 text-white font-semibold rounded-lg shadow-lg hover:shadow-cyan-500/25 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="mt-6 w-full sm:w-auto px-8 min-h-12 bg-gradient-to-r from-cyan-500 to-purple-600 text-white font-semibold rounded-xl shadow-lg hover:shadow-cyan-500/25 active:scale-[0.99] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     <span className="flex items-center justify-center">
                         {isGenerating && (
