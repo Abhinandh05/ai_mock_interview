@@ -4,12 +4,20 @@ import Image from "next/image";
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
+import { toast } from "sonner";
+
 import { cn } from "@/lib/utils";
 import { vapi } from "@/lib/vapi.sdk";
 import { interviewer } from "@/constants";
 
 import { saveInterview } from "@/lib/action/interview.action";
 import { createFeedback } from "@/lib/action/general.action";
+import { generateInterviewFromTranscript } from "@/lib/action/generate.action";
+
+// Vapi keeps streaming final transcript lines for a moment after the call ends.
+// Wait for the tail to arrive before generating, otherwise the last thing the
+// candidate said is missing from the brief.
+const TRANSCRIPT_SETTLE_MS = 1500;
 
 enum CallStatus {
     INACTIVE = "INACTIVE",
@@ -38,6 +46,9 @@ const Agent = ({
     const [lastMessage, setLastMessage] = useState<string>("");
 
     const [callEnded, setCallEnded] = useState(false);
+    // What the app is doing after the call ends — generation takes a few
+    // seconds, and a blank screen in that gap reads as "nothing happened".
+    const [statusNote, setStatusNote] = useState("");
 
     // Interim transcript, so the candidate sees their words land while speaking
     // instead of staring at a frozen panel until the sentence is finalised.
@@ -49,6 +60,10 @@ const Agent = ({
     // The save effect re-runs on every incoming message; without this guard a
     // transcript arriving after the call ends would save the interview twice.
     const hasSavedRef = useRef(false);
+
+    // Read inside the settle timeout, which would otherwise close over the
+    // messages array as it was when the call ended.
+    const messagesRef = useRef<SavedMessage[]>([]);
 
     useEffect(() => {
         const onCallStart = () => setCallStatus(CallStatus.ACTIVE);
@@ -116,68 +131,119 @@ const Agent = ({
     }, []);
 
     useEffect(() => {
+        messagesRef.current = messages;
+
         if (messages.length > 0) {
             setLastMessage(messages[messages.length - 1].content);
         }
+    }, [messages]);
 
-        const handleGenerateFeedback = async () => {
+    useEffect(() => {
+        if (!callEnded || hasSavedRef.current) return;
+
+        const handleGenerateFeedback = async (transcript: SavedMessage[]) => {
+            setStatusNote("Scoring your answers…");
+
             try {
                 const result = await createFeedback({
                     interviewId: interviewId!,
                     userId: userId!,
-                    transcript: messages,
+                    transcript,
                     feedbackId,
                 });
-
-                console.log("Feedback Result:", result);
 
                 if (result.success && result.feedbackId) {
                     router.push(`/interview/${interviewId}/feedback`);
                 } else {
-                    console.warn("Feedback creation failed, redirecting to /");
+                    toast.error("Could not generate feedback for this interview.");
                     router.push("/");
                 }
             } catch (error) {
                 console.error("Error creating feedback:", error);
+                toast.error("Could not generate feedback for this interview.");
                 router.push("/");
             }
         };
 
-        const saveInterviewToDB = async () => {
+        // The "generate" flow has no interview document yet — build one from
+        // what the candidate asked for during the call.
+        const generateInterview = async (transcript: SavedMessage[]) => {
+            if (!userId) {
+                toast.error("Please sign in again to generate an interview.");
+                router.push("/sign-in");
+                return;
+            }
+
+            if (transcript.length === 0) {
+                toast.error("The call ended before anything was said. Please try again.");
+                setCallStatus(CallStatus.INACTIVE);
+                setStatusNote("");
+                hasSavedRef.current = false;
+                setCallEnded(false);
+                return;
+            }
+
+            setStatusNote("Generating your interview questions…");
+
+            const result = await generateInterviewFromTranscript({ userId, transcript });
+
+            if (result.success && result.interviewId) {
+                toast.success(
+                    `Your interview is ready — ${result.questions?.length ?? 0} questions.`
+                );
+                router.push(`/interview/${result.interviewId}`);
+            } else {
+                toast.error(result.error ?? "Failed to generate the interview.");
+                setStatusNote("");
+                router.push("/");
+            }
+        };
+
+        const finishSession = async (transcript: SavedMessage[]) => {
             try {
-                // The "generate" flow has no interview document yet — the Vapi
-                // workflow creates it through /api/vapi/generate.
-                if (type === "generate" || !interviewId) {
+                if (type === "generate") {
+                    await generateInterview(transcript);
+                    return;
+                }
+
+                if (!interviewId) {
                     router.push("/");
                     return;
                 }
 
-                const res = await saveInterview({
+                setStatusNote("Saving your interview…");
+
+                await saveInterview({
                     userId: userId!,
                     interviewId,
-                    transcript: messages,
+                    transcript,
                 });
 
-                console.log("Interview saved:", res);
-
-                await handleGenerateFeedback();
-            } catch (err) {
-                console.error("Failed to save interview", err);
+                await handleGenerateFeedback(transcript);
+            } catch (error) {
+                console.error("Failed to finish the session:", error);
+                toast.error("Something went wrong after the call ended.");
                 router.push("/");
             }
         };
 
-        if (callEnded && messages.length > 0 && !hasSavedRef.current) {
+        // Restarted by each late-arriving message, so generation only runs once
+        // the transcript has stopped growing.
+        const timer = setTimeout(() => {
+            if (hasSavedRef.current) return;
             hasSavedRef.current = true;
             setCallStatus(CallStatus.FINISHED);
-            saveInterviewToDB();
-        }
-    }, [messages, callEnded]);
+            void finishSession(messagesRef.current);
+        }, TRANSCRIPT_SETTLE_MS);
+
+        return () => clearTimeout(timer);
+    }, [callEnded, messages, type, userId, interviewId, feedbackId, router]);
 
     const handleCall = async () => {
         setCallStatus(CallStatus.CONNECTING);
         hasSavedRef.current = false;
         setCallEnded(false);
+        setStatusNote("");
 
         try {
             if (type === "generate") {
@@ -198,6 +264,7 @@ const Agent = ({
         } catch (error) {
             // Without this the button stays disabled on "Connecting..." forever.
             console.error("Failed to start the interview:", error);
+            toast.error("Could not start the call. Check your microphone and try again.");
             setCallStatus(CallStatus.INACTIVE);
         }
     };
@@ -481,13 +548,21 @@ const Agent = ({
                     </div>
                 )}
 
+                {/* Post-call work: generating questions or scoring answers */}
+                {statusNote && (
+                    <div className="mt-6 flex items-center justify-center gap-3 text-slate-300">
+                        <div className="w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-sm tracking-wide">{statusNote}</span>
+                    </div>
+                )}
+
                 {/* Control Buttons */}
                 <div className="flex justify-center mt-8">
                     {callStatus !== "ACTIVE" ? (
                         <button
                             className="group relative px-8 py-4 bg-gradient-to-r from-cyan-500 to-purple-600 text-white font-bold text-lg rounded-xl shadow-2xl hover:shadow-cyan-500/25 transition-all duration-300 transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                             onClick={handleCall}
-                            disabled={callStatus === "CONNECTING"}
+                            disabled={callStatus === CallStatus.CONNECTING || !!statusNote}
                         >
                             {/* Button background effect */}
                             <div className="absolute inset-0 bg-gradient-to-r from-cyan-600 to-purple-700 rounded-xl blur opacity-0 group-hover:opacity-100 transition duration-300 -z-10"></div>

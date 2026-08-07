@@ -1,5 +1,6 @@
 import React from 'react'
 import Agent from "@/components/Agent";
+import GenerateInterviewForm from "@/components/GenerateInterviewForm";
 import {getCurrentUser} from "@/lib/action/auth.action";
 
 const Page = async () => {
@@ -8,6 +9,7 @@ const Page = async () => {
         <>
             <h3>Interview Generation</h3>
             <Agent userName={user?.name ?? "Candidate"} userId={user?.id} type='generate' />
+            <GenerateInterviewForm userId={user?.id} />
         </>
     )
 }
