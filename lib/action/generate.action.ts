@@ -7,7 +7,8 @@ import { getCurrentUser } from "@/lib/action/auth.action";
 import {
     buildSpec,
     createInterview,
-    extractInterviewSpec,
+    extractCompletedInterview,
+    saveConductedInterview,
     type TranscriptMessage,
 } from "@/lib/interview-generation";
 import { isValidObjectId } from "@/lib/mongodb";
@@ -24,17 +25,30 @@ interface GenerateResult {
     error?: string;
 }
 
+interface CompleteVoiceInterviewResult extends GenerateResult {
+    /**
+     * "interviewed" — the candidate was actually interviewed, so the record is
+     * ready to be scored. "brief" — the call ended after the setup questions but
+     * before any interview question, so there is a definition but no answers.
+     */
+    mode?: "interviewed" | "brief";
+}
+
 /**
- * Build an interview out of a finished "generate" voice call.
+ * Turn a finished voice call into a stored interview.
  *
- * The Vapi workflow can only reach /api/vapi/generate when the app is deployed
- * behind a public URL, so on localhost nothing was ever generated. Doing the
- * work here means the browser drives it directly after the call ends, which
- * works the same in dev and in production.
+ * The assistant collects the brief and conducts the interview in one call, so
+ * everything the app needs is in the transcript by the time it ends. Doing this
+ * work here rather than in a Vapi server webhook means it behaves the same on
+ * localhost, where /api/vapi/generate is not reachable from Vapi at all.
+ *
+ * A call that drops part-way through still gets an interview record out of it,
+ * so the candidate can take the interview they had just finished describing
+ * instead of losing the conversation entirely.
  */
-export async function generateInterviewFromTranscript(
+export async function completeVoiceInterview(
     params: GenerateFromTranscriptParams
-): Promise<GenerateResult> {
+): Promise<CompleteVoiceInterviewResult> {
     const { userId, transcript } = params;
 
     try {
@@ -52,21 +66,37 @@ export async function generateInterviewFromTranscript(
         if (!transcript?.length) {
             return {
                 success: false,
-                error: "The call ended before anything was said, so there was nothing to generate from.",
+                error: "The call ended before anything was said, so there was nothing to save.",
             };
         }
 
-        const spec = await extractInterviewSpec(transcript);
-        const { interviewId, questions } = await createInterview(spec, userId);
+        const { spec, questionsAsked } = await extractCompletedInterview(transcript);
+
+        // Nothing was asked, so there is nothing to score. Fall back to writing
+        // the questions the candidate never got to hear, for them to take.
+        if (questionsAsked.length === 0) {
+            const { interviewId, questions } = await createInterview(spec, userId);
+
+            revalidatePath("/");
+
+            return { success: true, mode: "brief", interviewId, questions };
+        }
+
+        const { interviewId } = await saveConductedInterview(
+            spec,
+            questionsAsked,
+            transcript,
+            userId
+        );
 
         revalidatePath("/");
 
-        return { success: true, interviewId, questions };
+        return { success: true, mode: "interviewed", interviewId, questions: questionsAsked };
     } catch (error) {
-        console.error("generateInterviewFromTranscript failed:", error);
+        console.error("completeVoiceInterview failed:", error);
         return {
             success: false,
-            error: error instanceof Error ? error.message : "Failed to generate the interview.",
+            error: error instanceof Error ? error.message : "Failed to save the interview.",
         };
     }
 }

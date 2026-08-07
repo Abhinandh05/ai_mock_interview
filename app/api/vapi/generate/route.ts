@@ -9,9 +9,8 @@ export async function GET() {
  * Called by the Vapi workflow once it has collected the interview brief.
  *
  * Vapi calls this from its own servers, so it only reaches the app when the app
- * is deployed behind a public URL. The in-app path
- * (generateInterviewFromTranscript) covers local development and shares the
- * same generation code.
+ * is deployed behind a public URL. The in-app path (completeVoiceInterview)
+ * covers local development and shares the same generation code.
  */
 export async function POST(request: Request) {
     try {

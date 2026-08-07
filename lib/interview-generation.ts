@@ -232,45 +232,92 @@ const specSchema = z.object({
     amount: z.number().describe("How many questions were requested. 0 if never stated."),
 });
 
+export interface CompletedInterview {
+    spec: InterviewSpec;
+    /** The questions the interviewer actually asked, in order. Empty if it never got that far. */
+    questionsAsked: string[];
+}
+
+const completedSchema = specSchema.extend({
+    questionsAsked: z
+        .array(z.string())
+        .describe(
+            "Every interview question the interviewer actually put to the candidate, in the order asked, worded as it was spoken. Exclude the setup questions about which role, level, focus or how many questions they wanted, and exclude follow-ups like \"can you elaborate\". Empty array if the interviewer never started asking interview questions."
+        ),
+});
+
 /**
- * Read the interview brief back out of the voice call.
+ * Read a finished single-call session back out of its transcript.
  *
- * The Vapi workflow collects role / level / stack / count by talking to the
- * candidate, so the answers only exist as transcript lines by the time the call
- * ends. Anything the candidate never said falls back to a sensible default
- * rather than failing the whole generation.
+ * The interviewer collects the brief *and* runs the interview in one call, so
+ * the transcript holds both. The questions have to be recovered rather than
+ * regenerated: asking the model for a fresh set would store questions the
+ * candidate was never asked, and the feedback page would then show an interview
+ * that does not match the answers it is scoring.
  */
-export async function extractInterviewSpec(
+export async function extractCompletedInterview(
     transcript: TranscriptMessage[]
-): Promise<InterviewSpec> {
+): Promise<CompletedInterview> {
     const conversation = transcript
         .map((message) => `${message.role}: ${message.content}`)
         .join("\n");
 
     const { object } = await generateObject({
         model: groqModel(),
-        schema: specSchema,
+        schema: completedSchema,
         // Groq exposes JSON mode rather than tool-based structured outputs.
         mode: "json",
         system:
-            "You extract the parameters of a mock interview from a conversation transcript. Only report what the candidate actually said. Never invent details.",
-        prompt: `Here is the transcript of a call where an assistant asked a candidate what mock interview they want:
+            "You read the transcript of a mock interview and report what was actually said. Only report what really happened in the transcript. Never invent details and never write questions that were not asked.",
+        prompt: `Here is the transcript of a mock interview call. The interviewer first asked the candidate what interview they wanted, then conducted that interview.
 
 ${conversation}
 
-Extract the interview parameters the candidate asked for.`,
+Report the interview parameters the candidate asked for, and the interview questions the interviewer actually asked them.`,
     });
 
-    return buildSpec({
-        // A candidate who only named the role never says "mba" out loud, so an
-        // unstated category is inferred from the role rather than defaulted.
-        category: object.category,
-        role: object.role,
-        level: object.level,
-        type: object.type,
-        techstack: object.techstack,
-        amount: object.amount || DEFAULT_QUESTIONS,
+    const questionsAsked = object.questionsAsked
+        .map((question) => cleanQuestion(String(question)))
+        .filter(Boolean);
+
+    return {
+        spec: buildSpec({
+            category: object.category,
+            role: object.role,
+            level: object.level,
+            type: object.type,
+            techstack: object.techstack,
+            // The count the candidate asked for is less reliable than the
+            // number that were really asked once the interview has happened.
+            amount: questionsAsked.length || object.amount || DEFAULT_QUESTIONS,
+        }),
+        questionsAsked,
+    };
+}
+
+/** Store an interview whose questions are already known, with its transcript. */
+export async function saveConductedInterview(
+    spec: InterviewSpec,
+    questions: string[],
+    transcript: TranscriptMessage[],
+    userId: string
+): Promise<{ interviewId: string }> {
+    await connectToDatabase();
+
+    const interview = await InterviewModel.create({
+        category: spec.category,
+        role: spec.role,
+        type: spec.type,
+        level: spec.level,
+        techstack: spec.techstack,
+        questions,
+        transcript,
+        userId,
+        finalized: true,
+        coverImage: getRandomInterviewCover(),
     });
+
+    return { interviewId: String(interview._id) };
 }
 
 /** Generate the questions for a spec and store the interview against a user. */

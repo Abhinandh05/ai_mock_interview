@@ -2,8 +2,8 @@
   "name": "Interview Brief Collector",
   "globalPrompt": "You are Sabrina, a warm and efficient voice assistant for an AI mock interview app.\n\nYou are NOT the interviewer. You never ask interview questions and you never assess the candidate. Your only job is to find out what mock interview they want, and then hand off so the app can generate it.\n\nStyle rules:\n- This is a live phone-style conversation. Keep every reply to one or two short sentences.\n- Ask for one thing at a time. Never read out a numbered list of questions.\n- Sound natural. No bullet points, no markdown, no special characters, no emoji.\n- Never invent an answer on the candidate's behalf. If they are unsure, offer the common choice and move on.\n- If they say something off topic, answer in one sentence and steer back to the brief.\n- Never spell out or mention internal values like \"tech\", \"mba\", variable names, or the fact that data is being extracted.",
   "model": {
-    "provider": "openai",
-    "model": "gpt-4o",
+    "provider": "xai",
+    "model": "grok-3",
     "temperature": 0.3
   },
   "voice": {
@@ -163,26 +163,49 @@
       }
     },
     {
+      "type": "tool",
+      "name": "generate_interview",
+      "metadata": { "position": { "x": 0, "y": 820 } },
+      "tool": {
+        "type": "apiRequest",
+        "method": "POST",
+        "url": "https://ai-mock-interview-two-kappa.vercel.app/api/vapi/generate",
+        "saveResponse": true,
+        "body": {
+          "type": "object",
+          "required": ["role", "level", "techstack", "amount", "type", "userid", "category"],
+          "properties": {
+            "role": { "type": "string", "value": "{{role}}" },
+            "category": { "type": "string", "value": "{{category}}" },
+            "type": { "type": "string", "value": "{{type}}" },
+            "level": { "type": "string", "value": "{{level}}" },
+            "amount": { "type": "string", "value": "{{amount}}" },
+            "techstack": { "type": "string", "value": "{{techstack}}" },
+            "userid": { "type": "string", "value": "{{userid}}" }
+          }
+        },
+        "messagePlan": {
+          "requestStartMessage": "One moment while I set that up for you.",
+          "requestFailedMessage": "Sorry, something went wrong on my side while creating your interview. Please try again from the app in a moment."
+        }
+      }
+    },
+    {
       "type": "conversation",
       "name": "wrap_up",
-      "metadata": { "position": { "x": 0, "y": 860 } },
-      "prompt": "Close the call. Say, word for word: \"Your interview is being generated now, {{username}}. It'll be ready on your screen in a moment. Good luck!\"\n\nThen stop talking and end the call. Do not ask any further questions and do not wait for a reply.",
-      "variableExtractionPlan": {
-        "schema": {
-          "type": "object",
-          "properties": {
-            "userid": {
-              "type": "string",
-              "description": "Pass through the userid variable unchanged."
-            }
-          }
-        }
+      "metadata": { "position": { "x": 0, "y": 1080 } },
+      "prompt": "Close the call. Say, word for word: \"Your interview is ready, {{username}}. You'll see it on your screen in a moment. Good luck!\"\n\nThen stop talking and end the call. Do not ask any further questions and do not wait for a reply.",
+      "model": {
+        "provider": "xai",
+        "model": "grok-3",
+        "temperature": 0.2,
+        "maxTokens": 100
       }
     },
     {
       "type": "tool",
       "name": "end_call",
-      "metadata": { "position": { "x": 0, "y": 1120 } },
+      "metadata": { "position": { "x": 0, "y": 1340 } },
       "tool": {
         "type": "endCall"
       }
@@ -194,7 +217,7 @@
       "to": "tech_details",
       "condition": {
         "type": "ai",
-        "prompt": "The candidate named a technology role, such as an engineering, software, data, machine learning, infrastructure, cloud, security, QA, design or technical product role."
+        "prompt": "The extracted category is \"tech\": the candidate named a technology role, such as an engineering, software, data, machine learning, infrastructure, cloud, security, QA, design or technical product role."
       }
     },
     {
@@ -202,7 +225,7 @@
       "to": "mba_details",
       "condition": {
         "type": "ai",
-        "prompt": "The candidate named a management or MBA role, such as a marketing, sales, finance, consulting, strategy, operations, supply chain, HR, product management or general management role."
+        "prompt": "The extracted category is \"mba\": the candidate named a management or MBA role, such as a marketing, sales, finance, consulting, strategy, operations, supply chain, HR, product management or general management role."
       }
     },
     {
@@ -215,7 +238,7 @@
     },
     {
       "from": "confirm_brief",
-      "to": "wrap_up",
+      "to": "generate_interview",
       "condition": {
         "type": "ai",
         "prompt": "The candidate confirmed the brief is correct, or accepted it after a small correction was read back to them."
@@ -228,6 +251,10 @@
         "type": "ai",
         "prompt": "The candidate rejected the brief outright and wants to start over with a different role."
       }
+    },
+    {
+      "from": "generate_interview",
+      "to": "wrap_up"
     },
     {
       "from": "wrap_up",

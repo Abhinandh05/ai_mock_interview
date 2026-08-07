@@ -8,11 +8,11 @@ import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { vapi } from "@/lib/vapi.sdk";
-import { briefCollector, interviewer } from "@/constants";
+import { liveInterviewer, interviewer } from "@/constants";
 
 import { saveInterview } from "@/lib/action/interview.action";
 import { createFeedback } from "@/lib/action/general.action";
-import { generateInterviewFromTranscript } from "@/lib/action/generate.action";
+import { completeVoiceInterview } from "@/lib/action/generate.action";
 
 // Vapi keeps streaming final transcript lines for a moment after the call ends.
 // Wait for the tail to arrive before generating, otherwise the last thing the
@@ -254,19 +254,22 @@ const Agent = ({
     useEffect(() => {
         if (!callEnded || hasSavedRef.current) return;
 
-        const handleGenerateFeedback = async (transcript: SavedMessage[]) => {
+        const handleGenerateFeedback = async (
+            transcript: SavedMessage[],
+            targetInterviewId: string
+        ) => {
             setStatusNote("Scoring your answers…");
 
             try {
                 const result = await createFeedback({
-                    interviewId: interviewId!,
+                    interviewId: targetInterviewId,
                     userId: userId!,
                     transcript,
                     feedbackId,
                 });
 
                 if (result.success && result.feedbackId) {
-                    router.push(`/interview/${interviewId}/feedback`);
+                    router.push(`/interview/${targetInterviewId}/feedback`);
                 } else {
                     toast.error("Could not generate feedback for this interview.");
                     router.push("/");
@@ -278,8 +281,9 @@ const Agent = ({
             }
         };
 
-        // The "generate" flow has no interview document yet — build one from
-        // what the candidate asked for during the call.
+        // The "generate" flow has no interview document yet — the whole session
+        // happened inside the call, so the record is built from the transcript
+        // after the fact and then scored like any other interview.
         const generateInterview = async (transcript: SavedMessage[]) => {
             if (!userId) {
                 toast.error("Please sign in again to generate an interview.");
@@ -312,20 +316,29 @@ const Agent = ({
                 return;
             }
 
-            setStatusNote("Generating your interview questions…");
+            setStatusNote("Saving your interview…");
 
-            const result = await generateInterviewFromTranscript({ userId, transcript });
+            const result = await completeVoiceInterview({ userId, transcript });
 
-            if (result.success && result.interviewId) {
-                toast.success(
-                    `Your interview is ready — ${result.questions?.length ?? 0} questions.`
-                );
-                router.push(`/interview/${result.interviewId}`);
-            } else {
-                toast.error(result.error ?? "Failed to generate the interview.");
+            if (!result.success || !result.interviewId) {
+                toast.error(result.error ?? "Failed to save the interview.");
                 setStatusNote("");
                 router.push("/");
+                return;
             }
+
+            // The call dropped before the interviewer asked anything, so there
+            // are no answers to score — hand over the interview it had lined up
+            // rather than sending the candidate back to the start.
+            if (result.mode === "brief") {
+                toast.info(
+                    `The call ended before the questions started. Your interview is ready — ${result.questions?.length ?? 0} questions.`
+                );
+                router.push(`/interview/${result.interviewId}`);
+                return;
+            }
+
+            await handleGenerateFeedback(transcript, result.interviewId);
         };
 
         const finishSession = async (transcript: SavedMessage[]) => {
@@ -348,7 +361,7 @@ const Agent = ({
                     transcript,
                 });
 
-                await handleGenerateFeedback(transcript);
+                await handleGenerateFeedback(transcript, interviewId);
             } catch (error) {
                 console.error("Failed to finish the session:", error);
                 toast.error("Something went wrong after the call ended.");
@@ -384,10 +397,10 @@ const Agent = ({
 
         try {
             if (type === "generate") {
-                // The brief collector is defined in code rather than referenced
-                // by workflow id, so the call cannot fail on a workflow that is
+                // The interviewer is defined in code rather than referenced by
+                // workflow id, so the call cannot fail on a workflow that is
                 // missing from the Vapi dashboard.
-                await vapi.start(briefCollector, {
+                await vapi.start(liveInterviewer, {
                     variableValues: {
                         username: userName,
                         userid: userId,
