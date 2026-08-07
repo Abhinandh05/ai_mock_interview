@@ -1,6 +1,8 @@
 // app/lib/action/interview.action.ts
 "use server";
 
+import { revalidatePath } from "next/cache";
+
 import { getCurrentUser } from "@/lib/action/auth.action";
 import { connectToDatabase, isValidObjectId } from "@/lib/mongodb";
 import { InterviewModel } from "@/lib/models/interview.model";
@@ -62,6 +64,8 @@ export async function saveInterview({
         if (questions !== undefined) update.questions = questions;
 
         await InterviewModel.updateOne({ _id: interviewId }, { $set: update });
+
+        revalidatePath("/");
 
         return { success: true };
     } catch (error) {

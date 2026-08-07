@@ -1,6 +1,7 @@
 "use server";
 
 import { generateObject } from "ai";
+import { revalidatePath } from "next/cache";
 
 import { feedbackSchema } from "@/constants";
 import { getCurrentUser } from "@/lib/action/auth.action";
@@ -80,6 +81,10 @@ export async function createFeedback(params: CreateFeedbackParams) {
                   { new: true, upsert: true }
               );
 
+        // The home page renders the history list — drop its cached payload so
+        // the interview that just ended shows up there straight away.
+        revalidatePath("/");
+
         return { success: true, feedbackId: String(saved?._id) };
     } catch (error) {
         console.error("Error saving feedback:", error);
@@ -107,6 +112,23 @@ export async function getFeedbackByInterviewId(
 
     const feedback = await FeedbackModel.findOne({ interviewId, userId }).lean();
     return feedback ? serializeFeedback(feedback) : null;
+}
+
+/**
+ * Every feedback the user has ever received, newest first. The home page needs
+ * the score of each past interview, so this fetches them in one query instead
+ * of one round trip per card.
+ */
+export async function getFeedbacksByUserId(userId: string): Promise<Feedback[]> {
+    if (!isValidObjectId(userId)) return [];
+
+    await connectToDatabase();
+
+    const feedbacks = await FeedbackModel.find({ userId })
+        .sort({ createdAt: -1 })
+        .lean();
+
+    return feedbacks.map(serializeFeedback);
 }
 
 export async function getLatestInterviews(

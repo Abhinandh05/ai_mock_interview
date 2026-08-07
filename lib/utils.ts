@@ -45,3 +45,18 @@ export const getRandomInterviewCover = () => {
   const randomIndex = Math.floor(Math.random() * interviewCovers.length);
   return `/covers${interviewCovers[randomIndex]}`;
 };
+
+/**
+ * Same cover for the same interview on every render. History cards stay
+ * recognisable across visits, which a random pick per render would break.
+ */
+export const getInterviewCover = (seed?: string) => {
+  if (!seed) return getRandomInterviewCover();
+
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+
+  return `/covers${interviewCovers[hash % interviewCovers.length]}`;
+};

@@ -47,6 +47,8 @@ interface InterviewCardProps {
   type: string;
   techstack: string[];
   createdAt?: string;
+  coverImage?: string;
+  feedback?: Feedback | null;
 }
 
 interface AgentProps {

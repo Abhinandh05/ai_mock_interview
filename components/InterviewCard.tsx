@@ -1,15 +1,17 @@
 import React from 'react'
 import dayjs from "dayjs";
 import Image from "next/image";
-import {getRandomInterviewCover} from "@/lib/utils";
+import {cn, getInterviewCover} from "@/lib/utils";
 import {Button} from "@/components/ui/button";
 import Link from "next/link";
 import DisplayTechicons from "@/components/DisplayTechicons";
 
-const InterviewCard = ({id, userId, role, type, techstack,  createdAt }:
+const scoreColor = (score: number) =>
+    score >= 70 ? "text-success-100" : score >= 40 ? "text-primary-200" : "text-destructive-100";
+
+const InterviewCard = ({id, role, type, techstack, createdAt, coverImage, feedback = null}:
 InterviewCardProps) => {
 
-    const feedback = null as Feedback | null;
     const normalizedType = /mix/gi.test(type) ? "Mixed" : type;
     const formattedDate = dayjs(feedback?.createdAt || createdAt || Date.now()).format("MMM D, YYYY");
 
@@ -21,13 +23,13 @@ InterviewCardProps) => {
                     <div className='absolute top-0 right-0 w-fit px-4 py-2 rounded-bl-lg bg-light-600'>
                         <p className='badge-text'>{normalizedType}</p>
                     </div>
-                    <Image src={getRandomInterviewCover()} alt='coverImage'
+                    <Image src={coverImage || getInterviewCover(id)} alt='coverImage'
                            width={90}
                            height={90}
                            className='rounded-full object-fit size-[90px]'
                     />
                     <h3 className='mt-5 capitalize '>
-                        {role}Interview
+                        {role} Interview
                     </h3>
 
                     <div className='felx flex-row gap-5 mt-3'>
@@ -41,16 +43,18 @@ InterviewCardProps) => {
                         <div className='flex flex-row gap-2 items-center'>
                             <Image src='/star.svg' alt='starimage' width={22} height={22}/>
 
-                            <p>{feedback?.totalScore || "-----/100"}</p>
+                            <p className={cn(feedback && scoreColor(feedback.totalScore))}>
+                                {feedback ? `${feedback.totalScore}/100` : "-----/100"}
+                            </p>
                         </div>
 
                     </div>
-                    <p className='line-clamp-2 mt-5 '>{feedback?.finalAssessment || "You haven't take any interview yet. Take it now to improve your skills"}</p>
+                    <p className='line-clamp-2 mt-5 '>{feedback?.finalAssessment || "You haven't taken this interview yet. Take it now to improve your skills"}</p>
                 </div>
 
                 <div className='flex flex-row justify-between '>
                     <DisplayTechicons techStack={techstack} />
-                    <Button className='btn-primary'>
+                    <Button className={feedback ? 'btn-secondary' : 'btn-primary'}>
                         <Link href={feedback
                         ? `/interview/${id}/feedback`:
                             `/interview/${id}`
